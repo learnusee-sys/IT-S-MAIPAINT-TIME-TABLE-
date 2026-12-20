@@ -39,17 +39,17 @@ if (fs.existsSync(manifestPath)) {
   }
 }
 
-// 2. Ensure app display name is IT'S MAIPAINT PLANNER
+// 2. Ensure app display name is properly XML-escaped for Android AAPT2
 if (fs.existsSync(stringsPath)) {
   let strings = fs.readFileSync(stringsPath, 'utf8');
   strings = strings
     .replace(
       /<string name="app_name">.*?<\/string>/,
-      `<string name="app_name">IT'S MAIPAINT PLANNER</string>`,
+      `<string name="app_name">IT\\'S MAIPAINT PLANNER</string>`,
     )
     .replace(
       /<string name="title_activity_main">.*?<\/string>/,
-      `<string name="title_activity_main">IT'S MAIPAINT PLANNER</string>`,
+      `<string name="title_activity_main">IT\\'S MAIPAINT PLANNER</string>`,
     );
   fs.writeFileSync(stringsPath, strings, 'utf8');
   console.log('Updated Android app_name.');
@@ -91,7 +91,7 @@ if (hasConvert && fs.existsSync(iconMaster)) {
       `convert "${iconMaster}" -resize ${d.launcher}x${d.launcher} "${path.join(mipmap, 'ic_launcher.png')}"`,
     );
     execSync(
-      `convert "${iconMaster}" -resize ${d.launcher}x${d.launcher} \\( +clone -threshold -1 -negate -fill white -draw "circle ${d.launcher / 2},${d.launcher / 2} ${d.launcher / 2},0" \\) -alpha off -compose copy_opacity -composite "${path.join(mipmap, 'ic_launcher_round.png')}"`,
+      `convert "${iconMaster}" -resize ${d.launcher}x${d.launcher} \\( +clone -alpha extract -draw "fill black polygon 0,0 0,${d.launcher} ${d.launcher},${d.launcher} ${d.launcher},0 fill white circle ${d.launcher / 2},${d.launcher / 2} ${d.launcher / 2},0" \\) -alpha off -compose copy_opacity -composite "${path.join(mipmap, 'ic_launcher_round.png')}"`,
     );
 
     if (fs.existsSync(foregroundMaster)) {
@@ -99,7 +99,7 @@ if (hasConvert && fs.existsSync(iconMaster)) {
         `convert "${foregroundMaster}" -resize ${d.fg}x${d.fg} "${path.join(mipmap, 'ic_launcher_foreground.png')}"`,
       );
       execSync(
-        `convert "${foregroundMaster}" -resize ${d.stat}x${d.stat} -fill white -colorize 100 "${path.join(drawable, 'ic_stat_maipaint.png')}"`,
+        `convert "${foregroundMaster}" -resize ${d.stat}x${d.stat} -alpha set -channel RGB -evaluate set 100% +channel PNG32:"${path.join(drawable, 'ic_stat_maipaint.png')}"`,
       );
     }
   }

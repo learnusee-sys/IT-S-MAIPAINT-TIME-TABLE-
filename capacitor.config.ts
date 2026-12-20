@@ -15,7 +15,6 @@ const config: CapacitorConfig = {
     LocalNotifications: {
       smallIcon: 'ic_stat_maipaint',
       iconColor: '#1452D9',
-      sound: 'default',
     },
   },
 };
