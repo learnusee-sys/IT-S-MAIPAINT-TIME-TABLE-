@@ -17,6 +17,7 @@ import { SettingsView } from './components/SettingsView';
 import { WeekView } from './components/WeekView';
 import {
   DAY_META,
+  getAlarmSoundMeta,
   type ActiveAlarm,
   type AppSettings,
   type DayIndex,
@@ -82,6 +83,7 @@ export default function App() {
     () => new Date().getDay() as DayIndex,
   );
   const [activeAlarm, setActiveAlarm] = useState<ActiveAlarm | null>(null);
+  const [missedNotice, setMissedNotice] = useState<string>('');
 
   const todayDay = now.getDay() as DayIndex;
   const todayKey = getDateKey(now);
@@ -131,12 +133,20 @@ export default function App() {
     };
   }, []);
 
-  // Live clock tick every second
+  // Live clock tick every second + instant re-check when returning from background
   useEffect(() => {
-    const id = window.setInterval(() => {
-      setNow(new Date());
-    }, 1000);
-    return () => window.clearInterval(id);
+    const syncClock = () => setNow(new Date());
+    const id = window.setInterval(syncClock, 1000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') syncClock();
+    };
+    window.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', syncClock);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', syncClock);
+    };
   }, []);
 
   // Stop ringing audio on unmount
@@ -146,81 +156,76 @@ export default function App() {
 
   const triggerAlarm = useCallback(
     (item: ScheduleItem, kind: 'alarm' | 'reminder', label: string) => {
+      setMissedNotice('');
       setActiveAlarm({ item, kind, triggeredAt: Date.now(), label });
-      startAlarmLoop(item.sound, settings.vibrationEnabled);
+      startAlarmLoop(item.sound, settings.vibrationEnabled, settings.alarmVolume);
       void showOriginalNotification(
-        kind === 'reminder' ? `Upcoming: ${item.title}` : item.title,
+        kind === 'reminder' ? `Upcoming: ${item.title}` : `ALARM: ${item.title}`,
         kind === 'reminder'
           ? `Starts in ${item.remindBefore} min (${formatTime(item.startTime, settings.use24Hour)})`
-          : item.notes || `Scheduled for ${formatTime(item.startTime, settings.use24Hour)}`,
+          : item.notes || `It's ${formatTime(item.startTime, settings.use24Hour)} — tap to stop or mark done.`,
         `maipaint-${item.id}-${kind}`,
+        item.sound,
       );
     },
-    [settings.use24Hour, settings.vibrationEnabled],
+    [settings.alarmVolume, settings.use24Hour, settings.vibrationEnabled],
   );
 
-  // Check scheduled alarms, reminders, and snoozed alerts
+  // Check scheduled alarms, reminders, snoozes, and missed alarms (up to 2 min window)
   useEffect(() => {
     const currentDay = now.getDay() as DayIndex;
     const currentDateKey = getDateKey(now);
-    const currentHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
     const nowMs = now.getTime();
 
-    // 1. Snoozed alarms
+    // 1. Snoozed or auto-repeated alarms
     const dueSnooze = snoozes.find((s) => nowMs >= s.wakeAt);
     if (dueSnooze) {
       setSnoozes((prev) => prev.filter((s) => s.itemId !== dueSnooze.itemId));
       const target = items.find((i) => i.id === dueSnooze.itemId);
       if (target && !activeAlarm) {
-        triggerAlarm(target, 'alarm', 'Snoozed alarm');
+        triggerAlarm(target, 'alarm', 'Alarm repeat');
       }
       return;
     }
 
-    // Only check exact minute matches in the first 35 seconds so stale tabs don't spam
-    if (now.getSeconds() > 35) return;
+    if (activeAlarm) return;
 
     const todayList = itemsForDay(items, currentDay);
     for (const item of todayList) {
       if (!item.alarmEnabled) continue;
 
-      // Exact start time alarm
-      if (item.startTime === currentHHMM) {
-        const key = `${currentDateKey}:${item.id}:alarm:${currentHHMM}`;
+      const startMinutes = timeToMinutes(item.startTime);
+      const diffFromStart = nowMinutes - startMinutes;
+
+      // Fire exact minute AND catch up up to 2 minutes late if phone just woke up
+      if (diffFromStart >= 0 && diffFromStart <= 2) {
+        const key = `${currentDateKey}:${item.id}:alarm:${item.startTime}`;
         if (!firedKeys.includes(key)) {
           setFiredKeys((prev) => [...prev, key]);
-          if (!activeAlarm) {
-            triggerAlarm(item, 'alarm', "It's time");
-          }
+          triggerAlarm(item, 'alarm', diffFromStart === 0 ? "It's time" : 'Missed alarm');
           break;
         }
       }
 
       // Advance reminder notification
       if (item.remindBefore > 0) {
-        const reminderTotal = timeToMinutes(item.startTime) - item.remindBefore;
+        const reminderTotal = startMinutes - item.remindBefore;
         if (reminderTotal >= 0) {
-          const remHHMM = minutesToHHMM(reminderTotal);
-          if (remHHMM === currentHHMM) {
+          const remDiff = nowMinutes - reminderTotal;
+          if (remDiff >= 0 && remDiff <= 1) {
+            const remHHMM = minutesToHHMM(reminderTotal);
             const key = `${currentDateKey}:${item.id}:reminder:${remHHMM}`;
             if (!firedKeys.includes(key)) {
               setFiredKeys((prev) => [...prev, key]);
-              void showOriginalNotification(
-                `In ${item.remindBefore} min: ${item.title}`,
-                `Starts at ${formatTime(item.startTime, settings.use24Hour)}`,
-                `maipaint-rem-${item.id}`,
-              );
-              // Gentle non-blocking reminder if no main alarm is ringing
-              if (!activeAlarm) {
-                triggerAlarm(item, 'reminder', `In ${item.remindBefore} min`);
-              }
+              triggerAlarm(item, 'reminder', `In ${item.remindBefore} min`);
               break;
             }
           }
         }
       }
     }
-  }, [now, items, firedKeys, snoozes, activeAlarm, settings.use24Hour, triggerAlarm]);
+  }, [now, items, firedKeys, snoozes, activeAlarm, triggerAlarm]);
 
   const handleRequestPermission = async () => {
     unlockAudio();
@@ -286,6 +291,22 @@ export default function App() {
     setActiveAlarm(null);
   };
 
+  const handleMissedAlarmTimeout = useCallback(() => {
+    stopAlarmLoop();
+    if (activeAlarm && activeAlarm.item.id !== '__test__') {
+      if (settings.autoRepeatMissed) {
+        setSnoozes((prev) => [
+          ...prev.filter((s) => s.itemId !== activeAlarm.item.id),
+          { itemId: activeAlarm.item.id, wakeAt: Date.now() + 2 * 60 * 1000 },
+        ]);
+        setMissedNotice(`Missed "${activeAlarm.item.title}" — will ring again in 2 minutes.`);
+      } else {
+        setMissedNotice(`Missed alarm: "${activeAlarm.item.title}".`);
+      }
+    }
+    setActiveAlarm(null);
+  }, [activeAlarm, settings.autoRepeatMissed]);
+
   const handleOpenAdd = (day: DayIndex = selectedDay) => {
     unlockAudio();
     setEditingItem(null);
@@ -320,8 +341,9 @@ export default function App() {
   const handleTestNotification = async () => {
     return showOriginalNotification(
       "IT'S MAIPAINT PLANNER",
-      'Notifications are ready for your daily timetable alarms.',
+      'Loud 1-minute alarm notifications are ready for your timetable.',
       'maipaint-test',
+      settings.defaultSound,
     );
   };
 
@@ -399,7 +421,7 @@ export default function App() {
                   : 'border-transparent text-slate-600 hover:text-slate-900'
               }`}
             >
-              Alarms & APK
+              Alarms
             </button>
           </nav>
 
@@ -498,6 +520,22 @@ export default function App() {
 
           {/* Right Main Workspace */}
           <div className="min-w-0 flex-1">
+            {missedNotice && (
+              <div
+                role="status"
+                className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-900"
+              >
+                <span>{missedNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setMissedNotice('')}
+                  className="shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
             {activeTab === 'today' && (
               <section aria-label="Daily timetable" className="space-y-5">
                 {/* Horizontal 7-Day Selector */}
@@ -646,11 +684,9 @@ export default function App() {
                               <p className="mt-0.5 truncate text-xs text-slate-500">
                                 {daysLabel}
                                 {duration ? ` · ${duration}` : ''}
-                                {item.alarmEnabled && item.remindBefore > 0
-                                  ? ` · Alert ${item.remindBefore}m early`
-                                  : item.alarmEnabled
-                                    ? ' · Alarm on'
-                                    : ' · Silent'}
+                                {item.alarmEnabled
+                                  ? ` · ${getAlarmSoundMeta(item.sound).label}${item.remindBefore > 0 ? ` (${item.remindBefore}m early)` : ''}`
+                                  : ' · Silent'}
                               </p>
                               {item.notes && !done && (
                                 <p className="mt-0.5 truncate text-xs text-slate-400">{item.notes}</p>
@@ -782,17 +818,20 @@ export default function App() {
         initialItem={editingItem}
         defaultDay={modalDefaultDay}
         defaultSound={settings.defaultSound}
+        alarmVolume={settings.alarmVolume}
         onClose={() => setModalOpen(false)}
         onSave={handleSaveItem}
         onDelete={handleDeleteItem}
       />
 
-      {/* Active Ringing Alarm Modal */}
+      {/* Active Ringing Alarm Screen */}
       <AlarmOverlay
         alarm={activeAlarm}
         use24Hour={settings.use24Hour}
+        autoRepeatMissed={settings.autoRepeatMissed}
         onStop={handleStopAlarm}
         onSnooze={handleSnoozeAlarm}
+        onMissedTimeout={handleMissedAlarmTimeout}
       />
     </div>
   );

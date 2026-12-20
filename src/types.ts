@@ -1,6 +1,6 @@
 export type DayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0 = Sun ... 6 = Sat
 
-export type AlarmSound = 'chime' | 'bell' | 'pulse' | 'morning';
+export type AlarmSound = 'radar' | 'siren' | 'bell' | 'pulse';
 
 export type ReminderOffset = 0 | 5 | 10 | 15 | 30;
 
@@ -22,7 +22,9 @@ export interface ScheduleItem {
 export interface AppSettings {
   use24Hour: boolean;
   defaultSound: AlarmSound;
+  alarmVolume: number; // 0.5 to 1.0
   vibrationEnabled: boolean;
+  autoRepeatMissed: boolean;
   notificationsEnabled: boolean;
 }
 
@@ -38,6 +40,15 @@ export interface SnoozedAlarm {
   wakeAt: number; // timestamp ms
 }
 
+export interface AlarmSoundMeta {
+  id: AlarmSound;
+  label: string;
+  description: string;
+  url: string;
+  androidFile: string;
+  durationSec: number;
+}
+
 export const DAY_META: { index: DayIndex; short: string; letter: string; full: string }[] = [
   { index: 0, short: 'Sun', letter: 'S', full: 'Sunday' },
   { index: 1, short: 'Mon', letter: 'M', full: 'Monday' },
@@ -50,12 +61,53 @@ export const DAY_META: { index: DayIndex; short: string; letter: string; full: s
 
 export const ALL_DAYS: DayIndex[] = [0, 1, 2, 3, 4, 5, 6];
 
-export const ALARM_SOUNDS: { id: AlarmSound; label: string }[] = [
-  { id: 'chime', label: 'Gentle Chime' },
-  { id: 'bell', label: 'Classic Bell' },
-  { id: 'pulse', label: 'Bright Pulse' },
-  { id: 'morning', label: 'Soft Morning' },
+export const ALARM_SOUNDS: AlarmSoundMeta[] = [
+  {
+    id: 'radar',
+    label: 'Loud Radar',
+    description: 'Sharp insistent wake-up pulse · 1 min',
+    url: '/sounds/alarm_radar.mp3',
+    androidFile: 'alarm_radar.mp3',
+    durationSec: 60,
+  },
+  {
+    id: 'siren',
+    label: 'Wake-Up Siren',
+    description: 'Rising and falling urgent siren · 1 min',
+    url: '/sounds/alarm_siren.mp3',
+    androidFile: 'alarm_siren.mp3',
+    durationSec: 60,
+  },
+  {
+    id: 'bell',
+    label: 'Classic Alarm Bell',
+    description: 'Rapid twin-bell metal ring · 1 min',
+    url: '/sounds/alarm_bell.mp3',
+    androidFile: 'alarm_bell.mp3',
+    durationSec: 60,
+  },
+  {
+    id: 'pulse',
+    label: 'Urgent Beep',
+    description: 'Piercing non-stop digital beeps · 1 min',
+    url: '/sounds/alarm_pulse.mp3',
+    androidFile: 'alarm_pulse.mp3',
+    durationSec: 60,
+  },
 ];
+
+export function normalizeSound(raw: unknown): AlarmSound {
+  if (raw === 'radar' || raw === 'siren' || raw === 'bell' || raw === 'pulse') {
+    return raw;
+  }
+  if (raw === 'chime') return 'radar';
+  if (raw === 'morning') return 'bell';
+  return 'radar';
+}
+
+export function getAlarmSoundMeta(sound: AlarmSound): AlarmSoundMeta {
+  return ALARM_SOUNDS.find((s) => s.id === sound) || ALARM_SOUNDS[0];
+}
 
 export const REMINDER_OPTIONS: { value: ReminderOffset; label: string }[] = [
   { value: 0, label: 'At time only' },

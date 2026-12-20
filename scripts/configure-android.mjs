@@ -4,25 +4,28 @@ import path from 'node:path';
 
 const androidDir = path.resolve('android');
 const resDir = path.join(androidDir, 'app', 'src', 'main', 'res');
+const rawDir = path.join(resDir, 'raw');
 const manifestPath = path.join(androidDir, 'app', 'src', 'main', 'AndroidManifest.xml');
 const stringsPath = path.join(resDir, 'values', 'strings.xml');
 const bgColorPath = path.join(resDir, 'values', 'ic_launcher_background.xml');
 
 const iconMaster = path.resolve('resources', 'icon-1024.png');
 const foregroundMaster = path.resolve('resources', 'ic_launcher_foreground.png');
+const soundsDir = path.resolve('public', 'sounds');
 
 if (!fs.existsSync(androidDir)) {
   console.error('Android project folder not found. Run `npx cap add android` first.');
   process.exit(1);
 }
 
-// 1. Add Android alarm & notification permissions to AndroidManifest.xml
+// 1. Add Android alarm, full-screen intent, & notification permissions
 if (fs.existsSync(manifestPath)) {
   let manifest = fs.readFileSync(manifestPath, 'utf8');
   const permissions = [
     'android.permission.POST_NOTIFICATIONS',
     'android.permission.SCHEDULE_EXACT_ALARM',
     'android.permission.USE_EXACT_ALARM',
+    'android.permission.USE_FULL_SCREEN_INTENT',
     'android.permission.RECEIVE_BOOT_COMPLETED',
     'android.permission.VIBRATE',
     'android.permission.WAKE_LOCK',
@@ -55,7 +58,19 @@ if (fs.existsSync(stringsPath)) {
   console.log('Updated Android app_name.');
 }
 
-// 3. Set launcher adaptive icon background to royal blue #1452D9
+// 3. Copy all 60-second loud alarm MP3 ringtones into android/app/src/main/res/raw/
+if (fs.existsSync(soundsDir)) {
+  fs.mkdirSync(rawDir, { recursive: true });
+  const files = fs.readdirSync(soundsDir).filter((f) => f.endsWith('.mp3'));
+  for (const file of files) {
+    fs.copyFileSync(path.join(soundsDir, file), path.join(rawDir, file));
+  }
+  console.log(`Copied ${files.length} alarm ringtones to res/raw/: ${files.join(', ')}`);
+} else {
+  console.warn('No public/sounds directory found — skipping raw alarm ringtones.');
+}
+
+// 4. Set launcher adaptive icon background to royal blue #1452D9
 fs.mkdirSync(path.dirname(bgColorPath), { recursive: true });
 fs.writeFileSync(
   bgColorPath,
@@ -63,7 +78,7 @@ fs.writeFileSync(
   'utf8',
 );
 
-// 4. Generate mipmap launcher icons & status bar icon using ImageMagick if available
+// 5. Generate mipmap launcher icons & status bar icon using ImageMagick if available
 let hasConvert = false;
 try {
   execSync('which convert', { stdio: 'ignore' });

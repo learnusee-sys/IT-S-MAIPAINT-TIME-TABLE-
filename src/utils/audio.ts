@@ -1,7 +1,12 @@
-import type { AlarmSound } from '../types';
+import { getAlarmSoundMeta, type AlarmSound } from '../types';
 
 let audioCtx: AudioContext | null = null;
-let ringInterval: number | null = null;
+let ringAudio: HTMLAudioElement | null = null;
+let previewAudio: HTMLAudioElement | null = null;
+let previewTimer: number | null = null;
+let fallbackInterval: number | null = null;
+let vibrateInterval: number | null = null;
+let wakeLockSentinel: { release: () => Promise<void> } | null = null;
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -22,87 +27,170 @@ function getAudioContext(): AudioContext | null {
   }
 }
 
-function playTone(
-  ctx: AudioContext,
-  freq: number,
-  startOffset: number,
-  duration: number,
-  type: OscillatorType = 'sine',
-  peakGain = 0.22,
-): void {
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, ctx.currentTime + startOffset);
-
-  gain.gain.setValueAtTime(0.0001, ctx.currentTime + startOffset);
-  gain.gain.exponentialRampToValueAtTime(peakGain, ctx.currentTime + startOffset + 0.02);
-  gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + startOffset + duration);
-
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-
-  osc.start(ctx.currentTime + startOffset);
-  osc.stop(ctx.currentTime + startOffset + duration + 0.03);
-}
-
-export function playSoundOnce(sound: AlarmSound): void {
+function playSynthBurst(sound: AlarmSound, volume = 1): void {
   const ctx = getAudioContext();
   if (!ctx) return;
 
-  switch (sound) {
-    case 'chime':
-      playTone(ctx, 587.33, 0, 0.45, 'sine', 0.22); // D5
-      playTone(ctx, 880.0, 0.16, 0.55, 'sine', 0.2); // A5
-      playTone(ctx, 1174.66, 0.34, 0.7, 'sine', 0.16); // D6
-      break;
-    case 'bell':
-      playTone(ctx, 1046.5, 0, 0.18, 'triangle', 0.26); // C6
-      playTone(ctx, 1046.5, 0.22, 0.18, 'triangle', 0.26);
-      playTone(ctx, 1318.51, 0.46, 0.45, 'triangle', 0.22); // E6
-      break;
-    case 'pulse':
-      playTone(ctx, 740, 0, 0.14, 'square', 0.08);
-      playTone(ctx, 987.77, 0.18, 0.14, 'square', 0.08);
-      playTone(ctx, 740, 0.36, 0.14, 'square', 0.08);
-      playTone(ctx, 987.77, 0.54, 0.22, 'square', 0.09);
-      break;
-    case 'morning':
-      playTone(ctx, 523.25, 0, 0.5, 'sine', 0.16); // C5
-      playTone(ctx, 659.25, 0.22, 0.5, 'sine', 0.16); // E5
-      playTone(ctx, 783.99, 0.44, 0.6, 'sine', 0.16); // G5
-      playTone(ctx, 1046.5, 0.68, 0.8, 'sine', 0.15); // C6
-      break;
+  const peak = Math.max(0.15, Math.min(0.45, 0.35 * volume));
+  const tone = (freq: number, offset: number, dur: number, type: OscillatorType = 'square') => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, ctx.currentTime + offset);
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime + offset);
+    gain.gain.exponentialRampToValueAtTime(peak, ctx.currentTime + offset + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + offset + dur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(ctx.currentTime + offset);
+    osc.stop(ctx.currentTime + offset + dur + 0.02);
+  };
+
+  if (sound === 'siren') {
+    tone(880, 0, 0.25, 'sawtooth');
+    tone(1520, 0.25, 0.25, 'sawtooth');
+    tone(880, 0.5, 0.25, 'sawtooth');
+    tone(1520, 0.75, 0.25, 'sawtooth');
+  } else if (sound === 'bell') {
+    for (let i = 0; i < 6; i++) {
+      tone(i % 2 === 0 ? 1480 : 2220, i * 0.1, 0.09, 'triangle');
+    }
+  } else if (sound === 'pulse') {
+    tone(2150, 0, 0.11, 'square');
+    tone(1720, 0.15, 0.11, 'square');
+    tone(2150, 0.3, 0.11, 'square');
+    tone(1720, 0.45, 0.11, 'square');
+  } else {
+    tone(1860, 0, 0.13, 'square');
+    tone(1860, 0.2, 0.13, 'square');
+    tone(2040, 0.4, 0.18, 'square');
   }
 }
 
-export function startAlarmLoop(sound: AlarmSound, vibrate: boolean): void {
-  stopAlarmLoop();
-  playSoundOnce(sound);
-  if (vibrate && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-    try {
-      navigator.vibrate([300, 150, 300, 150, 450]);
-    } catch {
-      // Ignore vibration errors
+export async function requestWakeLock(): Promise<void> {
+  if (typeof navigator === 'undefined') return;
+  const nav = navigator as unknown as {
+    wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+  };
+  if (!nav.wakeLock) return;
+  try {
+    if (wakeLockSentinel) {
+      await wakeLockSentinel.release();
+      wakeLockSentinel = null;
     }
+    wakeLockSentinel = await nav.wakeLock.request('screen');
+  } catch {
+    // Unsupported or denied — safe to ignore
+  }
+}
+
+export async function releaseWakeLock(): Promise<void> {
+  if (!wakeLockSentinel) return;
+  try {
+    await wakeLockSentinel.release();
+  } catch {
+    // Ignore
+  }
+  wakeLockSentinel = null;
+}
+
+export function stopPreview(): void {
+  if (previewTimer !== null) {
+    window.clearTimeout(previewTimer);
+    previewTimer = null;
+  }
+  if (previewAudio) {
+    previewAudio.pause();
+    previewAudio.currentTime = 0;
+    previewAudio = null;
+  }
+}
+
+export function playSoundPreview(
+  sound: AlarmSound,
+  volume = 1,
+  maxMs = 6000,
+  onEnd?: () => void,
+): void {
+  stopPreview();
+  const meta = getAlarmSoundMeta(sound);
+  try {
+    const audio = new Audio(meta.url);
+    audio.volume = Math.max(0.2, Math.min(1, volume));
+    audio.preload = 'auto';
+    previewAudio = audio;
+    void audio.play().catch(() => {
+      playSynthBurst(sound, volume);
+    });
+    previewTimer = window.setTimeout(() => {
+      stopPreview();
+      onEnd?.();
+    }, maxMs);
+    audio.onended = () => {
+      stopPreview();
+      onEnd?.();
+    };
+  } catch {
+    playSynthBurst(sound, volume);
+    previewTimer = window.setTimeout(() => onEnd?.(), 1500);
+  }
+}
+
+export function startAlarmLoop(sound: AlarmSound, vibrate: boolean, volume = 1): void {
+  stopAlarmLoop();
+  stopPreview();
+  void requestWakeLock();
+
+  const meta = getAlarmSoundMeta(sound);
+  const clampedVol = Math.max(0.4, Math.min(1, volume));
+
+  try {
+    const audio = new Audio(meta.url);
+    audio.loop = true;
+    audio.volume = clampedVol;
+    audio.preload = 'auto';
+    ringAudio = audio;
+
+    void audio.play().catch(() => {
+      // Fallback immediately to loud Web Audio synthesized urgent burst if MP3 blocked
+      playSynthBurst(sound, clampedVol);
+      fallbackInterval = window.setInterval(() => {
+        playSynthBurst(sound, clampedVol);
+      }, 1100);
+    });
+  } catch {
+    playSynthBurst(sound, clampedVol);
+    fallbackInterval = window.setInterval(() => {
+      playSynthBurst(sound, clampedVol);
+    }, 1100);
   }
 
-  ringInterval = window.setInterval(() => {
-    playSoundOnce(sound);
-    if (vibrate && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+  if (vibrate && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    const triggerVib = () => {
       try {
-        navigator.vibrate([250, 150, 250]);
+        navigator.vibrate([700, 200, 700, 200, 900]);
       } catch {
         // Ignore
       }
-    }
-  }, 2400);
+    };
+    triggerVib();
+    vibrateInterval = window.setInterval(triggerVib, 3100);
+  }
 }
 
 export function stopAlarmLoop(): void {
-  if (ringInterval !== null) {
-    window.clearInterval(ringInterval);
-    ringInterval = null;
+  if (ringAudio) {
+    ringAudio.pause();
+    ringAudio.currentTime = 0;
+    ringAudio = null;
+  }
+  if (fallbackInterval !== null) {
+    window.clearInterval(fallbackInterval);
+    fallbackInterval = null;
+  }
+  if (vibrateInterval !== null) {
+    window.clearInterval(vibrateInterval);
+    vibrateInterval = null;
   }
   if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
     try {
@@ -111,11 +199,11 @@ export function stopAlarmLoop(): void {
       // Ignore
     }
   }
+  void releaseWakeLock();
 }
 
 /**
- * Unlocks Web Audio on the first user gesture so scheduled alarms
- * can play audio reliably inside mobile browsers and WebViews.
+ * Unlocks Web Audio on user interaction so scheduled alarms can sound immediately.
  */
 export function unlockAudio(): void {
   getAudioContext();

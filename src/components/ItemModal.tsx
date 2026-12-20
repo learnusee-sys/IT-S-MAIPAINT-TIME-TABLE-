@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Bell, BellOff, Trash2, Volume2, X } from 'lucide-react';
+import { Bell, BellOff, Square, Trash2, Volume2, X } from 'lucide-react';
 import {
   ALARM_SOUNDS,
   ALL_DAYS,
   DAY_META,
   REMINDER_OPTIONS,
+  normalizeSound,
   type AlarmSound,
   type DayIndex,
   type ReminderOffset,
   type ScheduleItem,
 } from '../types';
-import { playSoundOnce, unlockAudio } from '../utils/audio';
+import { playSoundPreview, stopPreview, unlockAudio } from '../utils/audio';
 import { generateId } from '../utils/schedule';
 
 interface ItemModalProps {
@@ -18,6 +19,7 @@ interface ItemModalProps {
   initialItem: ScheduleItem | null;
   defaultDay: DayIndex;
   defaultSound: AlarmSound;
+  alarmVolume: number;
   onClose: () => void;
   onSave: (item: ScheduleItem) => void;
   onDelete?: (id: string) => void;
@@ -28,6 +30,7 @@ export function ItemModal({
   initialItem,
   defaultDay,
   defaultSound,
+  alarmVolume,
   onClose,
   onSave,
   onDelete,
@@ -41,9 +44,14 @@ export function ItemModal({
   const [sound, setSound] = useState<AlarmSound>(defaultSound);
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
+  const [previewing, setPreviewing] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      stopPreview();
+      setPreviewing(false);
+      return;
+    }
     if (initialItem) {
       setTitle(initialItem.title);
       setStartTime(initialItem.startTime);
@@ -51,7 +59,7 @@ export function ItemModal({
       setDays(initialItem.days.length ? [...initialItem.days] : [...ALL_DAYS]);
       setAlarmEnabled(initialItem.alarmEnabled);
       setRemindBefore(initialItem.remindBefore);
-      setSound(initialItem.sound);
+      setSound(normalizeSound(initialItem.sound));
       setNotes(initialItem.notes || '');
     } else {
       setTitle('');
@@ -62,7 +70,7 @@ export function ItemModal({
       setDays([...ALL_DAYS]);
       setAlarmEnabled(true);
       setRemindBefore(5);
-      setSound(defaultSound);
+      setSound(normalizeSound(defaultSound));
       setNotes('');
     }
     setError('');
@@ -71,7 +79,10 @@ export function ItemModal({
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        stopPreview();
+        onClose();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -82,24 +93,29 @@ export function ItemModal({
   const toggleDay = (day: DayIndex) => {
     setDays((prev) => {
       if (prev.includes(day)) {
-        if (prev.length === 1) return prev; // Keep at least 1 day selected
+        if (prev.length === 1) return prev;
         return prev.filter((d) => d !== day);
       }
       return [...prev, day].sort((a, b) => a - b);
     });
   };
 
-  const setPresetDays = (preset: 'everyday' | 'weekdays' | 'weekends' | 'only-selected') => {
+  const setPresetDays = (preset: 'everyday' | 'weekdays' | 'weekends') => {
     if (preset === 'everyday') setDays([...ALL_DAYS]);
     else if (preset === 'weekdays') setDays([1, 2, 3, 4, 5]);
-    else if (preset === 'weekends') setDays([0, 6]);
-    else setDays([defaultDay]);
+    else setDays([0, 6]);
   };
 
   const isEveryday = days.length === 7;
   const isWeekdays =
     days.length === 5 && [1, 2, 3, 4, 5].every((d) => days.includes(d as DayIndex));
   const isWeekends = days.length === 2 && days.includes(0) && days.includes(6);
+
+  const handleClose = () => {
+    stopPreview();
+    setPreviewing(false);
+    onClose();
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -112,6 +128,7 @@ export function ItemModal({
       setError('Please choose a start time.');
       return;
     }
+    stopPreview();
     unlockAudio();
     onSave({
       id: initialItem ? initialItem.id : generateId(),
@@ -128,35 +145,39 @@ export function ItemModal({
     onClose();
   };
 
-  const handlePreview = () => {
+  const handleTogglePreview = () => {
     unlockAudio();
-    playSoundOnce(sound);
+    if (previewing) {
+      stopPreview();
+      setPreviewing(false);
+    } else {
+      setPreviewing(true);
+      playSoundPreview(sound, alarmVolume, 6000, () => setPreviewing(false));
+    }
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/45 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="item-modal-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) handleClose();
       }}
     >
       <div className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:max-w-lg sm:rounded-2xl">
-        {/* Grab handle on mobile */}
         <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden="true">
           <span className="h-1.5 w-10 rounded-full bg-slate-200" />
         </div>
 
-        {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 sm:px-6 sm:py-4">
           <h2 id="item-modal-title" className="text-lg font-bold text-slate-900">
             {initialItem ? 'Edit activity' : 'New activity'}
           </h2>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close"
             className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
@@ -164,9 +185,11 @@ export function ItemModal({
           </button>
         </div>
 
-        {/* Form Body */}
-        <form id="schedule-item-form" onSubmit={handleSubmit} className="flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
-          {/* Title */}
+        <form
+          id="schedule-item-form"
+          onSubmit={handleSubmit}
+          className="flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6"
+        >
           <div>
             <label htmlFor="task-title" className="mb-1.5 block text-sm font-medium text-slate-700">
               Activity name
@@ -186,7 +209,6 @@ export function ItemModal({
             {error && <p className="mt-1.5 text-sm text-rose-600">{error}</p>}
           </div>
 
-          {/* Start & End Time */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="start-time" className="mb-1.5 block text-sm font-medium text-slate-700">
@@ -215,7 +237,6 @@ export function ItemModal({
             </div>
           </div>
 
-          {/* Repeat Days */}
           <div>
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="text-sm font-medium text-slate-700">Repeat days</span>
@@ -273,7 +294,6 @@ export function ItemModal({
             </div>
           </div>
 
-          {/* Alarm & Notification */}
           <div className="space-y-4 rounded-2xl bg-slate-50 p-4">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -285,9 +305,9 @@ export function ItemModal({
                   {alarmEnabled ? <Bell className="h-5 w-5" /> : <BellOff className="h-5 w-5" />}
                 </div>
                 <div>
-                  <p className="text-sm font-semibold text-slate-900">Alarm & notification</p>
+                  <p className="text-sm font-semibold text-slate-900">Loud 1-minute alarm</p>
                   <p className="text-xs text-slate-500">
-                    {alarmEnabled ? 'Rings and alerts at the set time' : 'Muted — timetable only'}
+                    {alarmEnabled ? 'Rings continuously until you stop it' : 'Muted — timetable only'}
                   </p>
                 </div>
               </div>
@@ -330,29 +350,37 @@ export function ItemModal({
 
                 <div>
                   <label htmlFor="alarm-sound" className="mb-1 block text-xs font-medium text-slate-600">
-                    Alarm tone
+                    1-minute ringtone
                   </label>
                   <div className="flex items-center gap-1.5">
                     <select
                       id="alarm-sound"
                       value={sound}
-                      onChange={(e) => setSound(e.target.value as AlarmSound)}
+                      onChange={(e) => {
+                        stopPreview();
+                        setPreviewing(false);
+                        setSound(e.target.value as AlarmSound);
+                      }}
                       className="h-11 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
                     >
                       {ALARM_SOUNDS.map((opt) => (
                         <option key={opt.id} value={opt.id}>
-                          {opt.label}
+                          {opt.label} (1m)
                         </option>
                       ))}
                     </select>
                     <button
                       type="button"
-                      onClick={handlePreview}
-                      aria-label="Preview alarm tone"
-                      title="Play sound"
-                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-blue-700 transition-colors hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      onClick={handleTogglePreview}
+                      aria-label={previewing ? 'Stop preview' : 'Preview alarm tone'}
+                      title={previewing ? 'Stop' : 'Play preview'}
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                        previewing
+                          ? 'border-blue-700 bg-blue-700 text-white'
+                          : 'border-slate-200 bg-white text-blue-700 hover:bg-blue-50'
+                      }`}
                     >
-                      <Volume2 className="h-4 w-4" />
+                      {previewing ? <Square className="h-3.5 w-3.5 fill-current" /> : <Volume2 className="h-4 w-4" />}
                     </button>
                   </div>
                 </div>
@@ -360,7 +388,6 @@ export function ItemModal({
             )}
           </div>
 
-          {/* Notes */}
           <div>
             <label htmlFor="task-notes" className="mb-1.5 block text-sm font-medium text-slate-700">
               Notes <span className="font-normal text-slate-400">(optional)</span>
@@ -376,12 +403,12 @@ export function ItemModal({
           </div>
         </form>
 
-        {/* Footer Actions */}
         <div className="flex items-center justify-between gap-3 border-t border-slate-100 bg-white px-5 py-3.5 pb-safe sm:px-6 sm:py-4">
           {initialItem && onDelete ? (
             <button
               type="button"
               onClick={() => {
+                stopPreview();
                 onDelete(initialItem.id);
                 onClose();
               }}
@@ -393,7 +420,7 @@ export function ItemModal({
           ) : (
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               className="h-11 whitespace-nowrap rounded-xl px-4 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100"
             >
               Cancel

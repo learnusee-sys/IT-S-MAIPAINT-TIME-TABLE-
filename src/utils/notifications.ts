@@ -1,9 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import type { DayIndex, ScheduleItem } from '../types';
+import { ALARM_SOUNDS, getAlarmSoundMeta, type AlarmSound, type DayIndex, type ScheduleItem } from '../types';
 import { minutesToHHMM, timeToMinutes } from './schedule';
-
-const ALARM_CHANNEL_ID = 'maipaint-alarms';
 
 export type PermissionState = 'granted' | 'denied' | 'default' | 'unsupported';
 
@@ -15,6 +13,10 @@ export function isNativeApp(): boolean {
   }
 }
 
+function channelIdForSound(sound: AlarmSound): string {
+  return `maipaint-alarm-v2-${sound}`;
+}
+
 function stableNotificationId(itemId: string, day: DayIndex, kind: 'alarm' | 'reminder'): number {
   let hash = 0;
   const seed = `${itemId}:${day}:${kind}`;
@@ -24,21 +26,28 @@ function stableNotificationId(itemId: string, day: DayIndex, kind: 'alarm' | 're
   return Math.abs(hash % 2000000000) + 1;
 }
 
-export async function ensureNativeChannel(): Promise<void> {
+/**
+ * Creates one MAX-importance Android notification channel per 1-minute urgent alarm tone.
+ * Android plays the channel's res/raw/*.mp3 sound using USAGE_ALARM even when the app is closed.
+ */
+export async function ensureNativeChannels(): Promise<void> {
   if (!isNativeApp()) return;
-  try {
-    await LocalNotifications.createChannel({
-      id: ALARM_CHANNEL_ID,
-      name: "IT'S MAIPAINT Alarms",
-      description: 'Daily timetable alarms and reminders',
-      importance: 5,
-      visibility: 1,
-      lights: true,
-      lightColor: '#1452D9',
-      vibration: true,
-    });
-  } catch {
-    // Channel already exists or unsupported API level
+  for (const meta of ALARM_SOUNDS) {
+    try {
+      await LocalNotifications.createChannel({
+        id: channelIdForSound(meta.id),
+        name: `MAIPAINT Alarm — ${meta.label}`,
+        description: `Loud 1-minute alarm (${meta.label})`,
+        importance: 5,
+        visibility: 1,
+        lights: true,
+        lightColor: '#1452D9',
+        vibration: true,
+        sound: meta.androidFile,
+      });
+    } catch {
+      // Channel already exists or unsupported API level
+    }
   }
 }
 
@@ -62,7 +71,7 @@ export async function checkNotificationPermission(): Promise<PermissionState> {
 export async function requestNotificationPermission(): Promise<PermissionState> {
   if (isNativeApp()) {
     try {
-      await ensureNativeChannel();
+      await ensureNativeChannels();
       const res = await LocalNotifications.requestPermissions();
       if (res.display === 'granted') return 'granted';
       if (res.display === 'denied') return 'denied';
@@ -83,8 +92,8 @@ export async function requestNotificationPermission(): Promise<PermissionState> 
 }
 
 /**
- * Syncs all timetable alarms and pre-reminders with native Android
- * LocalNotifications so alarms ring even when the APK is closed.
+ * Syncs all timetable alarms and pre-reminders with native Android LocalNotifications
+ * using exact alarms and dedicated 60-second alarm sound channels.
  */
 export async function syncNativeAlarms(items: ScheduleItem[]): Promise<void> {
   if (!isNativeApp()) return;
@@ -92,7 +101,7 @@ export async function syncNativeAlarms(items: ScheduleItem[]): Promise<void> {
     const perm = await LocalNotifications.checkPermissions();
     if (perm.display !== 'granted') return;
 
-    await ensureNativeChannel();
+    await ensureNativeChannels();
 
     const pending = await LocalNotifications.getPending();
     if (pending.notifications.length > 0) {
@@ -109,15 +118,19 @@ export async function syncNativeAlarms(items: ScheduleItem[]): Promise<void> {
       const [h, m] = item.startTime.split(':').map(Number);
       if (Number.isNaN(h) || Number.isNaN(m)) continue;
 
+      const soundMeta = getAlarmSoundMeta(item.sound);
+
       for (const day of days) {
-        // Capacitor weekday uses 1 = Sunday ... 7 = Saturday
-        const weekday = day + 1;
+        const weekday = day + 1; // Capacitor: 1 = Sunday ... 7 = Saturday
 
         toSchedule.push({
           id: stableNotificationId(item.id, day, 'alarm'),
-          title: item.title,
-          body: item.notes ? item.notes : `It's ${item.startTime} — scheduled on IT'S MAIPAINT PLANNER`,
-          channelId: ALARM_CHANNEL_ID,
+          title: `ALARM: ${item.title}`,
+          body: item.notes ? item.notes : `It's ${item.startTime} — tap to open and mark done.`,
+          channelId: channelIdForSound(soundMeta.id),
+          sound: soundMeta.androidFile,
+          ongoing: false,
+          autoCancel: true,
           schedule: {
             on: { weekday, hour: h, minute: m },
             allowWhileIdle: true,
@@ -133,8 +146,9 @@ export async function syncNativeAlarms(items: ScheduleItem[]): Promise<void> {
           toSchedule.push({
             id: stableNotificationId(item.id, remDay, 'reminder'),
             title: `In ${item.remindBefore} min: ${item.title}`,
-            body: `Starts at ${item.startTime}`,
-            channelId: ALARM_CHANNEL_ID,
+            body: `Scheduled at ${item.startTime}`,
+            channelId: channelIdForSound(soundMeta.id),
+            sound: soundMeta.androidFile,
             schedule: {
               on: { weekday: remDay + 1, hour: rh, minute: rm },
               allowWhileIdle: true,
@@ -157,19 +171,22 @@ export async function showOriginalNotification(
   title: string,
   body: string,
   tag = 'maipaint-alert',
+  sound: AlarmSound = 'radar',
 ): Promise<boolean> {
   if (isNativeApp()) {
     try {
-      await ensureNativeChannel();
+      await ensureNativeChannels();
       const perm = await LocalNotifications.checkPermissions();
       if (perm.display !== 'granted') return false;
+      const meta = getAlarmSoundMeta(sound);
       await LocalNotifications.schedule({
         notifications: [
           {
             id: Math.floor(Date.now() % 2000000000),
             title,
             body,
-            channelId: ALARM_CHANNEL_ID,
+            channelId: channelIdForSound(meta.id),
+            sound: meta.androidFile,
             schedule: { at: new Date(Date.now() + 250), allowWhileIdle: true },
           },
         ],
@@ -198,6 +215,7 @@ export async function showOriginalNotification(
           tag,
           requireInteraction: true,
           renotify: true,
+          vibrate: [700, 200, 700, 200, 900],
         } as NotificationOptions);
         return true;
       }
@@ -206,6 +224,7 @@ export async function showOriginalNotification(
       body,
       icon: '/pwa-192x192.png',
       tag,
+      requireInteraction: true,
     });
     return true;
   } catch {

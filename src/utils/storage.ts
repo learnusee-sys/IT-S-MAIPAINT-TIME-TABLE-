@@ -1,4 +1,4 @@
-import type { AppSettings, ScheduleItem, SnoozedAlarm } from '../types';
+import { normalizeSound, type AppSettings, type ScheduleItem, type SnoozedAlarm } from '../types';
 import { createSampleSchedule } from './schedule';
 
 const ITEMS_KEY = 'maipaint_planner_items_v1';
@@ -9,10 +9,28 @@ const SNOOZE_KEY = 'maipaint_planner_snooze_v1';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   use24Hour: false,
-  defaultSound: 'bell',
+  defaultSound: 'radar',
+  alarmVolume: 1.0,
   vibrationEnabled: true,
+  autoRepeatMissed: true,
   notificationsEnabled: false,
 };
+
+function sanitizeItems(rawItems: unknown[]): ScheduleItem[] {
+  return rawItems
+    .filter(
+      (item): item is ScheduleItem =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof (item as ScheduleItem).id === 'string' &&
+        typeof (item as ScheduleItem).title === 'string' &&
+        typeof (item as ScheduleItem).startTime === 'string',
+    )
+    .map((item) => ({
+      ...item,
+      sound: normalizeSound(item.sound),
+    }));
+}
 
 export function loadItems(): ScheduleItem[] {
   try {
@@ -23,7 +41,7 @@ export function loadItems(): ScheduleItem[] {
       return sample;
     }
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? sanitizeItems(parsed) : [];
   } catch {
     return createSampleSchedule();
   }
@@ -41,7 +59,16 @@ export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      defaultSound: normalizeSound(parsed.defaultSound),
+      alarmVolume:
+        typeof parsed.alarmVolume === 'number'
+          ? Math.max(0.5, Math.min(1, parsed.alarmVolume))
+          : 1.0,
+    };
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -68,7 +95,6 @@ export function loadCompletedMap(): Record<string, string[]> {
 
 export function saveCompletedMap(map: Record<string, string[]>): void {
   try {
-    // Keep only the most recent 30 date keys so storage stays tiny
     const keys = Object.keys(map).sort().slice(-30);
     const trimmed: Record<string, string[]> = {};
     for (const k of keys) trimmed[k] = map[k];
@@ -83,7 +109,7 @@ export function loadFiredKeys(): string[] {
     const raw = localStorage.getItem(FIRED_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.slice(-200) : [];
+    return Array.isArray(parsed) ? parsed.slice(-250) : [];
   } catch {
     return [];
   }
@@ -91,7 +117,7 @@ export function loadFiredKeys(): string[] {
 
 export function saveFiredKeys(keys: string[]): void {
   try {
-    localStorage.setItem(FIRED_KEY, JSON.stringify(keys.slice(-200)));
+    localStorage.setItem(FIRED_KEY, JSON.stringify(keys.slice(-250)));
   } catch {
     // Ignore
   }
@@ -135,14 +161,7 @@ export function parseBackupJSON(
   try {
     const data = JSON.parse(raw);
     if (!data || !Array.isArray(data.items)) return null;
-    const valid = data.items.filter(
-      (item: unknown): item is ScheduleItem =>
-        Boolean(item) &&
-        typeof item === 'object' &&
-        typeof (item as ScheduleItem).id === 'string' &&
-        typeof (item as ScheduleItem).title === 'string' &&
-        typeof (item as ScheduleItem).startTime === 'string',
-    );
+    const valid = sanitizeItems(data.items);
     return {
       items: valid,
       settings: data.settings && typeof data.settings === 'object' ? data.settings : undefined,
