@@ -1,0 +1,102 @@
+import { Bell, Plus } from 'lucide-react';
+import { DAY_META, type DayIndex, type ScheduleItem } from '../types';
+import { formatTime, itemsForDay } from '../utils/schedule';
+
+interface WeekViewProps {
+  items: ScheduleItem[];
+  todayDay: DayIndex;
+  use24Hour: boolean;
+  onSelectDay: (day: DayIndex) => void;
+  onEditItem: (item: ScheduleItem) => void;
+  onAddForDay: (day: DayIndex) => void;
+}
+
+export function WeekView({
+  items,
+  todayDay,
+  use24Hour,
+  onSelectDay,
+  onEditItem,
+  onAddForDay,
+}: WeekViewProps) {
+  return (
+    <section aria-label="Weekly timetable" className="space-y-4">
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            Weekly timetable
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Every day from Sunday to Saturday in one view.
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        {DAY_META.map((day) => {
+          const dayItems = itemsForDay(items, day.index);
+          const isToday = day.index === todayDay;
+
+          return (
+            <div
+              key={day.index}
+              className={`flex flex-col rounded-2xl border p-4 transition-colors ${
+                isToday
+                  ? 'border-blue-200 bg-blue-50/40'
+                  : 'border-slate-200 bg-white'
+              }`}
+            >
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => onSelectDay(day.index)}
+                  className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-lg"
+                >
+                  <span className="text-base font-bold text-slate-900">{day.full}</span>
+                  <span className="ml-2 text-xs text-slate-500">
+                    {isToday ? 'Today · ' : ''}
+                    {dayItems.length} {dayItems.length === 1 ? 'task' : 'tasks'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onAddForDay(day.index)}
+                  aria-label={`Add task for ${day.full}`}
+                  className="flex h-10 w-10 items-center justify-center rounded-xl text-blue-700 transition-colors hover:bg-blue-100/80"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
+
+              {dayItems.length === 0 ? (
+                <p className="py-3 text-sm text-slate-400">No activities planned yet.</p>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {dayItems.map((item) => (
+                    <li key={`${day.index}-${item.id}`}>
+                      <button
+                        type="button"
+                        onClick={() => onEditItem(item)}
+                        className="flex min-h-[44px] w-full items-center gap-3 py-2 text-left transition-colors hover:text-blue-700"
+                      >
+                        <span className="font-clock w-16 shrink-0 text-xs font-medium text-blue-700">
+                          {formatTime(item.startTime, use24Hour)}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-800">
+                          {item.title}
+                        </span>
+                        {item.alarmEnabled && (
+                          <Bell className="h-3.5 w-3.5 shrink-0 text-blue-600" aria-label="Alarm on" />
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

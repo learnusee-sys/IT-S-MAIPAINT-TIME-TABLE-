@@ -1,0 +1,414 @@
+import { useEffect, useState } from 'react';
+import { Bell, BellOff, Trash2, Volume2, X } from 'lucide-react';
+import {
+  ALARM_SOUNDS,
+  ALL_DAYS,
+  DAY_META,
+  REMINDER_OPTIONS,
+  type AlarmSound,
+  type DayIndex,
+  type ReminderOffset,
+  type ScheduleItem,
+} from '../types';
+import { playSoundOnce, unlockAudio } from '../utils/audio';
+import { generateId } from '../utils/schedule';
+
+interface ItemModalProps {
+  isOpen: boolean;
+  initialItem: ScheduleItem | null;
+  defaultDay: DayIndex;
+  defaultSound: AlarmSound;
+  onClose: () => void;
+  onSave: (item: ScheduleItem) => void;
+  onDelete?: (id: string) => void;
+}
+
+export function ItemModal({
+  isOpen,
+  initialItem,
+  defaultDay,
+  defaultSound,
+  onClose,
+  onSave,
+  onDelete,
+}: ItemModalProps) {
+  const [title, setTitle] = useState('');
+  const [startTime, setStartTime] = useState('08:00');
+  const [endTime, setEndTime] = useState('');
+  const [days, setDays] = useState<DayIndex[]>([...ALL_DAYS]);
+  const [alarmEnabled, setAlarmEnabled] = useState(true);
+  const [remindBefore, setRemindBefore] = useState<ReminderOffset>(5);
+  const [sound, setSound] = useState<AlarmSound>(defaultSound);
+  const [notes, setNotes] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (initialItem) {
+      setTitle(initialItem.title);
+      setStartTime(initialItem.startTime);
+      setEndTime(initialItem.endTime || '');
+      setDays(initialItem.days.length ? [...initialItem.days] : [...ALL_DAYS]);
+      setAlarmEnabled(initialItem.alarmEnabled);
+      setRemindBefore(initialItem.remindBefore);
+      setSound(initialItem.sound);
+      setNotes(initialItem.notes || '');
+    } else {
+      setTitle('');
+      const now = new Date();
+      const nextHour = (now.getHours() + 1) % 24;
+      setStartTime(`${String(nextHour).padStart(2, '0')}:00`);
+      setEndTime(`${String((nextHour + 1) % 24).padStart(2, '0')}:00`);
+      setDays([...ALL_DAYS]);
+      setAlarmEnabled(true);
+      setRemindBefore(5);
+      setSound(defaultSound);
+      setNotes('');
+    }
+    setError('');
+  }, [isOpen, initialItem, defaultDay, defaultSound]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  const toggleDay = (day: DayIndex) => {
+    setDays((prev) => {
+      if (prev.includes(day)) {
+        if (prev.length === 1) return prev; // Keep at least 1 day selected
+        return prev.filter((d) => d !== day);
+      }
+      return [...prev, day].sort((a, b) => a - b);
+    });
+  };
+
+  const setPresetDays = (preset: 'everyday' | 'weekdays' | 'weekends' | 'only-selected') => {
+    if (preset === 'everyday') setDays([...ALL_DAYS]);
+    else if (preset === 'weekdays') setDays([1, 2, 3, 4, 5]);
+    else if (preset === 'weekends') setDays([0, 6]);
+    else setDays([defaultDay]);
+  };
+
+  const isEveryday = days.length === 7;
+  const isWeekdays =
+    days.length === 5 && [1, 2, 3, 4, 5].every((d) => days.includes(d as DayIndex));
+  const isWeekends = days.length === 2 && days.includes(0) && days.includes(6);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = title.trim();
+    if (!trimmed) {
+      setError('Please enter what you plan to do.');
+      return;
+    }
+    if (!startTime) {
+      setError('Please choose a start time.');
+      return;
+    }
+    unlockAudio();
+    onSave({
+      id: initialItem ? initialItem.id : generateId(),
+      title: trimmed,
+      startTime,
+      endTime,
+      days: days.length > 0 ? days : [...ALL_DAYS],
+      alarmEnabled,
+      remindBefore,
+      sound,
+      notes: notes.trim(),
+      createdAt: initialItem ? initialItem.createdAt : Date.now(),
+    });
+    onClose();
+  };
+
+  const handlePreview = () => {
+    unlockAudio();
+    playSoundOnce(sound);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 backdrop-blur-[2px] sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="item-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:max-w-lg sm:rounded-2xl">
+        {/* Grab handle on mobile */}
+        <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden="true">
+          <span className="h-1.5 w-10 rounded-full bg-slate-200" />
+        </div>
+
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 sm:px-6 sm:py-4">
+          <h2 id="item-modal-title" className="text-lg font-bold text-slate-900">
+            {initialItem ? 'Edit activity' : 'New activity'}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Form Body */}
+        <form id="schedule-item-form" onSubmit={handleSubmit} className="flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+          {/* Title */}
+          <div>
+            <label htmlFor="task-title" className="mb-1.5 block text-sm font-medium text-slate-700">
+              Activity name
+            </label>
+            <input
+              id="task-title"
+              type="text"
+              value={title}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (error) setError('');
+              }}
+              placeholder="e.g. Morning workout, Painting, Meeting"
+              className="h-12 w-full rounded-xl border border-slate-200 bg-white px-4 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+              autoFocus
+            />
+            {error && <p className="mt-1.5 text-sm text-rose-600">{error}</p>}
+          </div>
+
+          {/* Start & End Time */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="start-time" className="mb-1.5 block text-sm font-medium text-slate-700">
+                Start time
+              </label>
+              <input
+                id="start-time"
+                type="time"
+                value={startTime}
+                onChange={(e) => setStartTime(e.target.value)}
+                required
+                className="font-clock h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-base font-medium text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+              />
+            </div>
+            <div>
+              <label htmlFor="end-time" className="mb-1.5 block text-sm font-medium text-slate-700">
+                End time <span className="font-normal text-slate-400">(optional)</span>
+              </label>
+              <input
+                id="end-time"
+                type="time"
+                value={endTime}
+                onChange={(e) => setEndTime(e.target.value)}
+                className="font-clock h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-base font-medium text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+              />
+            </div>
+          </div>
+
+          {/* Repeat Days */}
+          <div>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-sm font-medium text-slate-700">Repeat days</span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setPresetDays('everyday')}
+                  className={`whitespace-nowrap rounded-lg px-2 py-1 text-xs font-medium transition-colors ${
+                    isEveryday ? 'bg-blue-50 text-blue-700' : 'text-slate-500 hover:bg-slate-100'
+                  }`}
+                >
+                  Every day
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPresetDays('weekdays')}
+                  className={`whitespace-nowrap rounded-lg px-2 py-1 text-xs font-medium transition-colors ${
+                    isWeekdays ? 'bg-blue-50 text-blue-700' : 'text-slate-500 hover:bg-slate-100'
+                  }`}
+                >
+                  Mon–Fri
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPresetDays('weekends')}
+                  className={`whitespace-nowrap rounded-lg px-2 py-1 text-xs font-medium transition-colors ${
+                    isWeekends ? 'bg-blue-50 text-blue-700' : 'text-slate-500 hover:bg-slate-100'
+                  }`}
+                >
+                  Sat–Sun
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-7 gap-1.5">
+              {DAY_META.map((day) => {
+                const active = days.includes(day.index);
+                return (
+                  <button
+                    key={day.index}
+                    type="button"
+                    onClick={() => toggleDay(day.index)}
+                    aria-pressed={active}
+                    aria-label={day.full}
+                    className={`flex h-11 flex-col items-center justify-center rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                      active
+                        ? 'bg-blue-700 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {day.short}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Alarm & Notification */}
+          <div className="space-y-4 rounded-2xl bg-slate-50 p-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div
+                  className={`flex h-10 w-10 items-center justify-center rounded-xl ${
+                    alarmEnabled ? 'bg-blue-700 text-white' : 'bg-white text-slate-400'
+                  }`}
+                >
+                  {alarmEnabled ? <Bell className="h-5 w-5" /> : <BellOff className="h-5 w-5" />}
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">Alarm & notification</p>
+                  <p className="text-xs text-slate-500">
+                    {alarmEnabled ? 'Rings and alerts at the set time' : 'Muted — timetable only'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={alarmEnabled}
+                onClick={() => setAlarmEnabled((v) => !v)}
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
+                  alarmEnabled ? 'bg-blue-700' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                    alarmEnabled ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {alarmEnabled && (
+              <div className="grid grid-cols-1 gap-3 border-t border-slate-200/70 pt-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="remind-offset" className="mb-1 block text-xs font-medium text-slate-600">
+                    Notification timing
+                  </label>
+                  <select
+                    id="remind-offset"
+                    value={remindBefore}
+                    onChange={(e) => setRemindBefore(Number(e.target.value) as ReminderOffset)}
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                  >
+                    {REMINDER_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="alarm-sound" className="mb-1 block text-xs font-medium text-slate-600">
+                    Alarm tone
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      id="alarm-sound"
+                      value={sound}
+                      onChange={(e) => setSound(e.target.value as AlarmSound)}
+                      className="h-11 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                    >
+                      {ALARM_SOUNDS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handlePreview}
+                      aria-label="Preview alarm tone"
+                      title="Play sound"
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-blue-700 transition-colors hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                    >
+                      <Volume2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Notes */}
+          <div>
+            <label htmlFor="task-notes" className="mb-1.5 block text-sm font-medium text-slate-700">
+              Notes <span className="font-normal text-slate-400">(optional)</span>
+            </label>
+            <textarea
+              id="task-notes"
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Short reminder or details..."
+              className="w-full resize-none rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+            />
+          </div>
+        </form>
+
+        {/* Footer Actions */}
+        <div className="flex items-center justify-between gap-3 border-t border-slate-100 bg-white px-5 py-3.5 pb-safe sm:px-6 sm:py-4">
+          {initialItem && onDelete ? (
+            <button
+              type="button"
+              onClick={() => {
+                onDelete(initialItem.id);
+                onClose();
+              }}
+              className="inline-flex h-11 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-sm font-medium text-rose-600 transition-colors hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+            >
+              <Trash2 className="h-4 w-4" />
+              Delete
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-11 whitespace-nowrap rounded-xl px-4 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100"
+            >
+              Cancel
+            </button>
+          )}
+
+          <button
+            type="submit"
+            form="schedule-item-form"
+            className="h-11 flex-1 whitespace-nowrap rounded-xl bg-blue-700 px-6 text-sm font-semibold text-white transition-colors hover:bg-blue-800 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 sm:flex-none"
+          >
+            {initialItem ? 'Save changes' : 'Add to timetable'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

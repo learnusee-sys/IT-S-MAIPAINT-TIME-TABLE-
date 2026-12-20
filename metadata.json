@@ -1,0 +1,6 @@
+{
+  "name": "IT'S MAIPAINT PLANNER",
+  "description": "Simple daily timetable planner with alarms and native notifications, ready for GitHub Android APK builds.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
