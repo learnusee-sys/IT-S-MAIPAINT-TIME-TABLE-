@@ -377,11 +377,18 @@ export function SettingsView({
             const selected = settings.defaultSound === meta.id;
             const playing = playingId === meta.id;
             return (
-              <li key={meta.id} className="flex items-center gap-2 py-2.5">
-                <button
-                  type="button"
+              <li key={meta.id} className="flex w-full min-w-0 items-center gap-2 overflow-hidden py-2.5">
+                <div
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onUpdateSettings({ defaultSound: meta.id })}
-                  className="flex min-h-[48px] min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-1 text-left transition-colors hover:bg-blue-50/50"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onUpdateSettings({ defaultSound: meta.id });
+                    }
+                  }}
+                  className="flex min-h-[48px] w-full min-w-0 flex-1 cursor-pointer items-center gap-3 overflow-hidden rounded-xl px-2 py-1 text-left transition-colors hover:bg-blue-50/50"
                 >
                   <span
                     className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
@@ -392,17 +399,17 @@ export function SettingsView({
                   >
                     {selected && <Check className="h-3.5 w-3.5 stroke-[3]" />}
                   </span>
-                  <div className="min-w-0 flex-1">
+                  <div className="w-full min-w-0 flex-1 overflow-hidden">
                     <p
-                      className={`truncate text-sm font-semibold ${
+                      className={`break-words text-sm font-semibold ${
                         selected ? 'text-blue-600' : 'text-slate-900'
                       }`}
                     >
                       {meta.label}
                     </p>
-                    <p className="truncate text-xs text-slate-500">{meta.description}</p>
+                    <p className="break-words text-xs text-slate-500">{meta.description}</p>
                   </div>
-                </button>
+                </div>
 
                 <button
                   type="button"

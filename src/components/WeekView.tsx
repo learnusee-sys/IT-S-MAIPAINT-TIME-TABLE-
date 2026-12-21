@@ -80,7 +80,7 @@ export function WeekView({
           return (
             <div
               key={day.index}
-              className={`flex flex-col rounded-2xl border p-4 transition-colors ${
+              className={`flex w-full min-w-0 flex-col overflow-hidden rounded-2xl border p-4 transition-colors ${
                 taskClashCount > 0
                   ? 'border-amber-300 bg-amber-50/30'
                   : isToday
@@ -88,11 +88,11 @@ export function WeekView({
                     : 'border-slate-200 bg-white'
               }`}
             >
-              <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="mb-3 flex min-w-0 items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => onSelectDay(day.index)}
-                  className="rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                  className="min-w-0 flex-1 overflow-hidden rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                 >
                   <span className="text-base font-bold text-slate-900">{day.full}</span>
                   <span className="ml-2 text-xs text-slate-500">
@@ -110,7 +110,7 @@ export function WeekView({
                   type="button"
                   onClick={() => onAddForDay(day.index)}
                   aria-label={`Add task for ${day.full}`}
-                  className="flex h-10 w-10 items-center justify-center rounded-xl text-blue-600 transition-colors hover:bg-blue-100/80"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-blue-600 transition-colors hover:bg-blue-100/80"
                 >
                   <Plus className="h-4 w-4" />
                 </button>
@@ -119,17 +119,24 @@ export function WeekView({
               {dayItems.length === 0 ? (
                 <p className="py-3 text-sm text-slate-400">No activities planned yet.</p>
               ) : (
-                <ul className="divide-y divide-slate-100">
+                <ul className="w-full divide-y divide-slate-100">
                   {dayItems.map((item) => {
                     const hasTaskClash = (conflictMap[item.id] || []).some(
                       (c) => c.kind === 'exact' || c.kind === 'overlap',
                     );
                     return (
-                      <li key={`${day.index}-${item.id}`}>
-                        <button
-                          type="button"
+                      <li key={`${day.index}-${item.id}`} className="w-full min-w-0 overflow-hidden">
+                        <div
+                          role="button"
+                          tabIndex={0}
                           onClick={() => onEditItem(item)}
-                          className="flex min-h-[44px] w-full items-center gap-3 py-2 text-left transition-colors hover:text-blue-600"
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              onEditItem(item);
+                            }
+                          }}
+                          className="flex min-h-[44px] w-full min-w-0 cursor-pointer items-center gap-3 overflow-hidden py-2 text-left transition-colors hover:text-blue-600"
                         >
                           <span
                             className={`font-clock w-16 shrink-0 text-xs font-medium ${
@@ -150,7 +157,7 @@ export function WeekView({
                           {item.alarmEnabled && (
                             <Bell className="h-3.5 w-3.5 shrink-0 text-blue-600" aria-label="Alarm on" />
                           )}
-                        </button>
+                        </div>
                       </li>
                     );
                   })}

@@ -151,7 +151,7 @@ export function PrayersView({
       </div>
 
       {/* Editable 5 Daily Prayers */}
-      <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
+      <ul className="w-full divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
         {sortedPrayers.map((prayer) => {
           const prayed = prayedToday.has(prayer.id);
           const reciterMeta = getAzanReciterMeta(prayer.reciter);
@@ -159,7 +159,7 @@ export function PrayersView({
           return (
             <li
               key={prayer.id}
-              className={`flex items-center gap-2 px-3 py-3 transition-colors sm:gap-3 sm:px-5 sm:py-4 ${
+              className={`flex w-full min-w-0 items-center gap-1.5 overflow-hidden px-2.5 py-3 transition-colors sm:gap-3 sm:px-5 sm:py-4 ${
                 prayed ? 'bg-slate-50/70' : 'hover:bg-blue-50/30'
               }`}
             >
@@ -167,7 +167,7 @@ export function PrayersView({
                 type="button"
                 onClick={() => onTogglePrayed(prayer.id)}
                 aria-label={prayed ? `Mark ${prayer.name} not prayed` : `Mark ${prayer.name} prayed`}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-blue-50"
+                className="flex h-11 w-10 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-blue-50 sm:w-11"
               >
                 <span
                   className={`flex h-6 w-6 items-center justify-center rounded-full border-2 transition-colors ${
@@ -178,45 +178,52 @@ export function PrayersView({
                 </span>
               </button>
 
-              <button
-                type="button"
+              <div
+                role="button"
+                tabIndex={0}
                 onClick={() => openEdit(prayer)}
-                className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg py-1 text-left sm:flex-row sm:items-center sm:gap-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openEdit(prayer);
+                  }
+                }}
+                className="flex w-full min-w-0 flex-1 cursor-pointer flex-col gap-0.5 overflow-hidden rounded-lg py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 sm:flex-row sm:items-center sm:gap-5"
               >
                 <span
-                  className={`font-clock w-24 shrink-0 text-sm font-semibold sm:text-base ${
+                  className={`font-clock shrink-0 text-sm font-semibold sm:w-24 sm:text-base ${
                     prayed ? 'text-slate-400' : 'text-blue-600'
                   }`}
                 >
                   {formatTime(prayer.time, use24Hour)}
                 </span>
 
-                <div className="min-w-0 flex-1">
+                <div className="w-full min-w-0 flex-1 overflow-hidden">
                   <p
-                    className={`truncate text-base font-semibold ${
+                    className={`break-words text-base font-semibold leading-snug ${
                       prayed ? 'text-slate-400 line-through' : 'text-slate-900'
                     }`}
                   >
                     {prayer.name}{' '}
-                    <span className="ml-1 font-normal text-slate-400 text-sm">
+                    <span className="ml-1 text-sm font-normal text-slate-400">
                       {prayer.arabicName}
                     </span>
                   </p>
-                  <p className="mt-0.5 truncate text-xs text-slate-500">
+                  <p className="mt-0.5 break-words text-xs leading-relaxed text-slate-500">
                     {prayer.enabled ? `Azan · ${reciterMeta.label}` : 'Alert muted'}
                     {prayer.enabled && prayer.remindBefore > 0
                       ? ` · ${prayer.remindBefore}m early`
                       : ''}
-                    {' · Tap to edit time'}
+                    {' · Tap to edit'}
                   </p>
                 </div>
-              </button>
+              </div>
 
               <button
                 type="button"
                 onClick={() => onUpdatePrayer(prayer.id, { enabled: !prayer.enabled })}
                 aria-label={prayer.enabled ? `Mute ${prayer.name} Azan` : `Enable ${prayer.name} Azan`}
-                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                className={`flex h-11 w-10 shrink-0 items-center justify-center rounded-xl transition-colors sm:w-11 ${
                   prayer.enabled
                     ? 'text-blue-600 hover:bg-blue-50'
                     : 'text-slate-300 hover:bg-slate-100 hover:text-slate-500'
@@ -255,14 +262,22 @@ export function PrayersView({
             const selected = defaultReciter === reciter.id;
             const playing = playingReciter === reciter.id;
             return (
-              <li key={reciter.id} className="flex items-center gap-2 py-2.5">
-                <button
-                  type="button"
+              <li key={reciter.id} className="flex w-full min-w-0 items-center gap-2 overflow-hidden py-2.5">
+                <div
+                  role="button"
+                  tabIndex={0}
                   onClick={() => {
                     onSetDefaultReciter(reciter.id, true);
                     flash(`All prayer Azans set to ${reciter.label}.`);
                   }}
-                  className="flex min-h-[48px] min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-1 text-left transition-colors hover:bg-blue-50/50"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSetDefaultReciter(reciter.id, true);
+                      flash(`All prayer Azans set to ${reciter.label}.`);
+                    }
+                  }}
+                  className="flex min-h-[48px] w-full min-w-0 flex-1 cursor-pointer items-center gap-3 overflow-hidden rounded-xl px-2 py-1 text-left transition-colors hover:bg-blue-50/50"
                 >
                   <span
                     className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
@@ -273,19 +288,19 @@ export function PrayersView({
                   >
                     {selected && <Check className="h-3.5 w-3.5 stroke-[3]" />}
                   </span>
-                  <div className="min-w-0 flex-1">
+                  <div className="w-full min-w-0 flex-1 overflow-hidden">
                     <p
-                      className={`truncate text-sm font-semibold ${
+                      className={`break-words text-sm font-semibold ${
                         selected ? 'text-blue-600' : 'text-slate-900'
                       }`}
                     >
                       {reciter.label}
                     </p>
-                    <p className="truncate text-xs text-slate-500">
+                    <p className="break-words text-xs text-slate-500">
                       {reciter.origin} · {reciter.description}
                     </p>
                   </div>
-                </button>
+                </div>
 
                 <button
                   type="button"

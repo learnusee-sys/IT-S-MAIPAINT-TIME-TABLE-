@@ -19,6 +19,8 @@
     background-color: #ffffff;
     color: #0f172a;
     -webkit-tap-highlight-color: transparent;
+    overflow-x: clip;
+    max-width: 100%;
   }
 
   body {
@@ -26,7 +28,8 @@
     min-height: 100dvh;
     background-color: #ffffff;
     color: #0f172a;
-    overflow-x: hidden;
+    overflow-x: clip;
+    max-width: 100%;
   }
 
   h1,

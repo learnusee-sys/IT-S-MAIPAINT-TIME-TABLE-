@@ -662,19 +662,19 @@ export default function App() {
   const isViewingToday = selectedDay === todayDay;
 
   return (
-    <div className="min-h-dvh bg-white text-slate-900">
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-white text-slate-900">
       {/* Compact Sticky Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-100 bg-white/95 backdrop-blur-md pt-safe">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:gap-8">
+      <header className="sticky top-0 z-30 w-full border-b border-slate-100 bg-white/95 backdrop-blur-md pt-safe">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:gap-8">
           <button
             type="button"
             onClick={() => {
               setActiveTab('today');
               setSelectedDay(todayDay);
             }}
-            className="flex min-w-0 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+            className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden whitespace-nowrap rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 lg:flex-none"
           >
-            <AppLogo size={32} className="rounded-lg" />
+            <AppLogo size={32} className="shrink-0 rounded-lg" />
             <span className="truncate text-sm font-bold tracking-tight text-slate-900 sm:text-base">
               IT'S MAIPAINT PLANNER
             </span>
@@ -722,10 +722,10 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-6xl px-4 pb-24 pt-5 sm:px-6 lg:pb-12 lg:pt-8">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:gap-10">
+      <main className="mx-auto w-full max-w-6xl overflow-x-clip px-4 pb-24 pt-5 sm:px-6 lg:pb-12 lg:pt-8">
+        <div className="flex w-full min-w-0 flex-col gap-6 lg:flex-row lg:items-start lg:gap-10">
           {/* Left Rail */}
-          <aside className="space-y-4 lg:sticky lg:top-20 lg:w-80 lg:shrink-0">
+          <aside className="w-full min-w-0 space-y-4 lg:sticky lg:top-20 lg:w-80 lg:shrink-0">
             <div className="rounded-3xl bg-blue-500 p-5 text-white sm:p-6">
               <p className="text-xs font-medium text-blue-100">
                 {dateLabel} · {activeMode === 'exam' ? 'Exam mode' : 'Daily mode'}
@@ -834,7 +834,7 @@ export default function App() {
           </aside>
 
           {/* Right Main Workspace */}
-          <div className="min-w-0 flex-1">
+          <div className="w-full min-w-0 flex-1">
             {missedNotice && (
               <div
                 role="status"
@@ -963,8 +963,8 @@ export default function App() {
                   </div>
                 )}
 
-                {/* Horizontal 7-Day Selector */}
-                <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1">
+                {/* 7-Day Selector — fits edge-to-edge on all phones */}
+                <div className="grid w-full grid-cols-7 gap-1 sm:gap-1.5">
                   {DAY_META.map((day, idx) => {
                     const active = selectedDay === day.index;
                     const isToday = day.index === todayDay;
@@ -975,7 +975,7 @@ export default function App() {
                         key={day.index}
                         type="button"
                         onClick={() => setSelectedDay(day.index)}
-                        className={`flex min-h-[56px] min-w-[50px] flex-1 flex-col items-center justify-center rounded-2xl px-2 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+                        className={`flex min-h-[54px] min-w-0 flex-col items-center justify-center rounded-xl px-1 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 sm:rounded-2xl sm:px-2 ${
                           active
                             ? 'bg-blue-500 text-white'
                             : clashCount > 0
@@ -985,15 +985,15 @@ export default function App() {
                                 : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
                         }`}
                       >
-                        <span className="text-xs font-semibold">{day.short}</span>
+                        <span className="text-[11px] font-semibold sm:text-xs">{day.short}</span>
                         <span
                           className={`font-clock mt-0.5 flex items-center gap-0.5 text-[11px] ${
-                            active ? 'text-blue-100' : clashCount > 0 ? 'text-amber-700 font-semibold' : 'text-slate-400'
+                            active ? 'text-blue-100' : clashCount > 0 ? 'font-semibold text-amber-700' : 'text-slate-400'
                           }`}
                         >
                           {count}
                           {clashCount > 0 && (
-                            <AlertTriangle className="h-3 w-3 shrink-0" aria-label="Has time conflict" />
+                            <AlertTriangle className="h-2.5 w-2.5 shrink-0 sm:h-3 sm:w-3" aria-label="Has time conflict" />
                           )}
                         </span>
                       </button>
@@ -1151,7 +1151,7 @@ export default function App() {
                     </button>
                   </div>
                 ) : (
-                  <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
+                  <ul className="w-full divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
                     {filteredItems.map((item) => {
                       const done = isViewingToday && completedSetForMode.has(item.id);
                       const duration = formatDuration(item.startTime, item.endTime);
@@ -1165,7 +1165,7 @@ export default function App() {
                       return (
                         <li
                           key={item.id}
-                          className={`flex items-center gap-2 px-3 py-3 transition-colors sm:gap-3 sm:px-5 sm:py-4 ${
+                          className={`flex w-full min-w-0 items-center gap-1.5 overflow-hidden px-2.5 py-3 transition-colors sm:gap-3 sm:px-5 sm:py-4 ${
                             done
                               ? 'bg-slate-50/70'
                               : taskClash
@@ -1178,7 +1178,7 @@ export default function App() {
                               type="button"
                               onClick={() => handleToggleComplete(item.id)}
                               aria-label={done ? `Mark ${item.title} incomplete` : `Mark ${item.title} done`}
-                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                              className="flex h-11 w-10 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 sm:w-11"
                             >
                               <span
                                 className={`flex h-6 w-6 items-center justify-center rounded-full border-2 transition-colors ${
@@ -1191,15 +1191,22 @@ export default function App() {
                               </span>
                             </button>
                           ) : (
-                            <div className="h-11 w-2 shrink-0" aria-hidden="true" />
+                            <div className="h-11 w-1.5 shrink-0" aria-hidden="true" />
                           )}
 
-                          <button
-                            type="button"
+                          <div
+                            role="button"
+                            tabIndex={0}
                             onClick={() => handleOpenEdit(item)}
-                            className="flex min-w-0 flex-1 flex-col gap-1 rounded-lg py-1 text-left sm:flex-row sm:items-center sm:gap-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleOpenEdit(item);
+                              }
+                            }}
+                            className="flex w-full min-w-0 flex-1 cursor-pointer flex-col gap-0.5 overflow-hidden rounded-lg py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 sm:flex-row sm:items-center sm:gap-5"
                           >
-                            <div className="flex shrink-0 items-baseline gap-1.5 sm:w-28 sm:flex-col sm:gap-0">
+                            <div className="flex shrink-0 flex-wrap items-baseline gap-x-1.5 sm:w-28 sm:flex-col sm:gap-0">
                               <span
                                 className={`font-clock text-sm font-semibold sm:text-base ${
                                   done
@@ -1220,15 +1227,15 @@ export default function App() {
                               ) : null}
                             </div>
 
-                            <div className="min-w-0 flex-1">
+                            <div className="w-full min-w-0 flex-1 overflow-hidden">
                               <p
-                                className={`truncate text-base font-semibold ${
+                                className={`break-words text-base font-semibold leading-snug ${
                                   done ? 'text-slate-400 line-through' : 'text-slate-900'
                                 }`}
                               >
                                 {item.title}
                               </p>
-                              <p className="mt-0.5 truncate text-xs text-slate-500">
+                              <p className="mt-0.5 break-words text-xs leading-relaxed text-slate-500">
                                 {daysLabel}
                                 {duration ? ` · ${duration}` : ''}
                                 {item.alarmEnabled
@@ -1236,31 +1243,35 @@ export default function App() {
                                   : ' · Silent'}
                               </p>
                               {taskClash && !done && (
-                                <p className="mt-0.5 flex items-center gap-1 truncate text-xs font-medium text-amber-700">
+                                <p className="mt-0.5 flex min-w-0 items-center gap-1 text-xs font-medium text-amber-700">
                                   <AlertTriangle className="h-3 w-3 shrink-0" />
-                                  {taskClash.kind === 'exact'
-                                    ? `Same time as "${taskClash.targetTitle}"`
-                                    : `Overlaps "${taskClash.targetTitle}"`}
+                                  <span className="min-w-0 break-words">
+                                    {taskClash.kind === 'exact'
+                                      ? `Same time as "${taskClash.targetTitle}"`
+                                      : `Overlaps "${taskClash.targetTitle}"`}
+                                  </span>
                                 </p>
                               )}
                               {!taskClash && prayerClash && !done && (
-                                <p className="mt-0.5 flex items-center gap-1 truncate text-xs font-medium text-blue-600">
+                                <p className="mt-0.5 flex min-w-0 items-center gap-1 text-xs font-medium text-blue-600">
                                   <AlertTriangle className="h-3 w-3 shrink-0" />
-                                  Overlaps {prayerClash.targetTitle} (
-                                  {formatTime(prayerClash.targetStartTime, settings.use24Hour)})
+                                  <span className="min-w-0 break-words">
+                                    Overlaps {prayerClash.targetTitle} (
+                                    {formatTime(prayerClash.targetStartTime, settings.use24Hour)})
+                                  </span>
                                 </p>
                               )}
                               {item.notes && !done && !taskClash && (
-                                <p className="mt-0.5 truncate text-xs text-slate-400">{item.notes}</p>
+                                <p className="mt-0.5 break-words text-xs text-slate-400">{item.notes}</p>
                               )}
                             </div>
-                          </button>
+                          </div>
 
                           <button
                             type="button"
                             onClick={() => handleToggleAlarm(item.id)}
                             aria-label={item.alarmEnabled ? `Mute alarm for ${item.title}` : `Enable alarm for ${item.title}`}
-                            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+                            className={`flex h-11 w-10 shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 sm:w-11 ${
                               item.alarmEnabled
                                 ? 'text-blue-600 hover:bg-blue-50'
                                 : 'text-slate-300 hover:bg-slate-100 hover:text-slate-500'
