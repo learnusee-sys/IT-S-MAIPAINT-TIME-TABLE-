@@ -14,7 +14,7 @@ const config: CapacitorConfig = {
   plugins: {
     LocalNotifications: {
       smallIcon: 'ic_stat_maipaint',
-      iconColor: '#1452D9',
+      iconColor: '#3B82F6',
     },
   },
 };

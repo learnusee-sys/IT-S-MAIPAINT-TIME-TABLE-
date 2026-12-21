@@ -2,9 +2,17 @@ export type DayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0 = Sun ... 6 = Sat
 
 export type AlarmSound = 'radar' | 'siren' | 'bell' | 'pulse';
 
+export type AzanReciter = 'alafasy' | 'makkah' | 'qatami';
+
+export type SoundId = AlarmSound | AzanReciter;
+
+export type ScheduleMode = 'daily' | 'exam';
+
 export type ReminderOffset = 0 | 5 | 10 | 15 | 30;
 
-export type TabId = 'today' | 'week' | 'alarms';
+export type TabId = 'today' | 'week' | 'prayers' | 'alarms';
+
+export type PrayerId = 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
 
 export interface ScheduleItem {
   id: string;
@@ -19,30 +27,61 @@ export interface ScheduleItem {
   createdAt: number;
 }
 
+export interface PrayerTimeItem {
+  id: PrayerId;
+  name: string;
+  arabicName: string;
+  time: string; // HH:mm 24-hour format
+  enabled: boolean;
+  remindBefore: ReminderOffset;
+  reciter: AzanReciter;
+  notes: string;
+}
+
 export interface AppSettings {
   use24Hour: boolean;
   defaultSound: AlarmSound;
+  defaultAzanReciter: AzanReciter;
   alarmVolume: number; // 0.5 to 1.0
   vibrationEnabled: boolean;
   autoRepeatMissed: boolean;
   notificationsEnabled: boolean;
+  lastBackupAt: string | null;
 }
 
 export interface ActiveAlarm {
-  item: ScheduleItem;
-  kind: 'alarm' | 'reminder';
+  kind: 'alarm' | 'reminder' | 'prayer';
+  id: string;
+  title: string;
+  subtitle?: string;
+  startTime: string;
+  soundId: SoundId;
+  soundLabel: string;
+  durationSec: number;
+  loopSound: boolean;
   triggeredAt: number;
-  label: string;
+  isTest?: boolean;
 }
 
 export interface SnoozedAlarm {
   itemId: string;
+  kind: 'alarm' | 'prayer';
   wakeAt: number; // timestamp ms
 }
 
 export interface AlarmSoundMeta {
   id: AlarmSound;
   label: string;
+  description: string;
+  url: string;
+  androidFile: string;
+  durationSec: number;
+}
+
+export interface AzanReciterMeta {
+  id: AzanReciter;
+  label: string;
+  origin: string;
   description: string;
   url: string;
   androidFile: string;
@@ -96,6 +135,36 @@ export const ALARM_SOUNDS: AlarmSoundMeta[] = [
   },
 ];
 
+export const AZAN_RECITERS: AzanReciterMeta[] = [
+  {
+    id: 'alafasy',
+    label: 'Mishary Rashid Al-Afasy',
+    origin: 'Kuwait',
+    description: 'Clear, melodic Adhan · 3m 54s',
+    url: '/sounds/azan_alafasy.mp3',
+    androidFile: 'azan_alafasy.mp3',
+    durationSec: 234,
+  },
+  {
+    id: 'makkah',
+    label: 'Makkah (Al-Haram)',
+    origin: 'Masjid al-Haram',
+    description: 'Iconic Makkah call to prayer · 3m 22s',
+    url: '/sounds/azan_makkah.mp3',
+    androidFile: 'azan_makkah.mp3',
+    durationSec: 202,
+  },
+  {
+    id: 'qatami',
+    label: 'Nasser Al-Qatami',
+    origin: 'Saudi Arabia',
+    description: 'Soulful, resonant recitation · 2m 12s',
+    url: '/sounds/azan_qatami.mp3',
+    androidFile: 'azan_qatami.mp3',
+    durationSec: 132,
+  },
+];
+
 export function normalizeSound(raw: unknown): AlarmSound {
   if (raw === 'radar' || raw === 'siren' || raw === 'bell' || raw === 'pulse') {
     return raw;
@@ -105,8 +174,46 @@ export function normalizeSound(raw: unknown): AlarmSound {
   return 'radar';
 }
 
+export function normalizeAzanReciter(raw: unknown): AzanReciter {
+  if (raw === 'alafasy' || raw === 'makkah' || raw === 'qatami') {
+    return raw;
+  }
+  return 'alafasy';
+}
+
 export function getAlarmSoundMeta(sound: AlarmSound): AlarmSoundMeta {
   return ALARM_SOUNDS.find((s) => s.id === sound) || ALARM_SOUNDS[0];
+}
+
+export function getAzanReciterMeta(reciter: AzanReciter): AzanReciterMeta {
+  return AZAN_RECITERS.find((r) => r.id === reciter) || AZAN_RECITERS[0];
+}
+
+export function getAnySoundMeta(soundId: SoundId): {
+  label: string;
+  url: string;
+  androidFile: string;
+  durationSec: number;
+  isAzan: boolean;
+} {
+  const azan = AZAN_RECITERS.find((r) => r.id === soundId);
+  if (azan) {
+    return {
+      label: azan.label,
+      url: azan.url,
+      androidFile: azan.androidFile,
+      durationSec: azan.durationSec,
+      isAzan: true,
+    };
+  }
+  const alarm = getAlarmSoundMeta(soundId as AlarmSound);
+  return {
+    label: alarm.label,
+    url: alarm.url,
+    androidFile: alarm.androidFile,
+    durationSec: alarm.durationSec,
+    isAzan: false,
+  };
 }
 
 export const REMINDER_OPTIONS: { value: ReminderOffset; label: string }[] = [

@@ -17,7 +17,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
       <button
         type="button"
         onClick={install}
-        className={`inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-blue-700 font-semibold text-white transition-colors hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
+        className={`inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-blue-500 font-semibold text-white transition-colors hover:bg-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 ${
           compact ? 'h-10 px-3 text-xs' : 'h-11 px-4 text-sm'
         }`}
       >
@@ -33,7 +33,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-blue-200 bg-white font-semibold text-blue-700 transition-colors hover:bg-blue-50 ${
+          className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-blue-200 bg-white font-semibold text-blue-600 transition-colors hover:bg-blue-50 ${
             compact ? 'h-10 px-3 text-xs' : 'h-11 px-4 text-sm'
           }`}
         >
@@ -60,7 +60,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-5 h-11 w-full rounded-xl bg-blue-700 text-sm font-semibold text-white hover:bg-blue-800"
+                className="mt-5 h-11 w-full rounded-xl bg-blue-500 text-sm font-semibold text-white hover:bg-blue-600"
               >
                 Done
               </button>

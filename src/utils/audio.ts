@@ -1,4 +1,4 @@
-import { getAlarmSoundMeta, type AlarmSound } from '../types';
+import { getAnySoundMeta, type SoundId } from '../types';
 
 let audioCtx: AudioContext | null = null;
 let ringAudio: HTMLAudioElement | null = null;
@@ -27,7 +27,7 @@ function getAudioContext(): AudioContext | null {
   }
 }
 
-function playSynthBurst(sound: AlarmSound, volume = 1): void {
+function playSynthBurst(soundId: SoundId, volume = 1): void {
   const ctx = getAudioContext();
   if (!ctx) return;
 
@@ -46,16 +46,21 @@ function playSynthBurst(sound: AlarmSound, volume = 1): void {
     osc.stop(ctx.currentTime + offset + dur + 0.02);
   };
 
-  if (sound === 'siren') {
+  if (soundId === 'alafasy' || soundId === 'makkah' || soundId === 'qatami') {
+    // Gentle serene reminder chord only if offline MP3 blocked
+    tone(440, 0, 0.7, 'sine');
+    tone(554.37, 0.25, 0.7, 'sine');
+    tone(659.25, 0.5, 0.9, 'sine');
+  } else if (soundId === 'siren') {
     tone(880, 0, 0.25, 'sawtooth');
     tone(1520, 0.25, 0.25, 'sawtooth');
     tone(880, 0.5, 0.25, 'sawtooth');
     tone(1520, 0.75, 0.25, 'sawtooth');
-  } else if (sound === 'bell') {
+  } else if (soundId === 'bell') {
     for (let i = 0; i < 6; i++) {
       tone(i % 2 === 0 ? 1480 : 2220, i * 0.1, 0.09, 'triangle');
     }
-  } else if (sound === 'pulse') {
+  } else if (soundId === 'pulse') {
     tone(2150, 0, 0.11, 'square');
     tone(1720, 0.15, 0.11, 'square');
     tone(2150, 0.3, 0.11, 'square');
@@ -80,7 +85,7 @@ export async function requestWakeLock(): Promise<void> {
     }
     wakeLockSentinel = await nav.wakeLock.request('screen');
   } catch {
-    // Unsupported or denied — safe to ignore
+    // Unsupported or denied
   }
 }
 
@@ -107,74 +112,90 @@ export function stopPreview(): void {
 }
 
 export function playSoundPreview(
-  sound: AlarmSound,
+  soundId: SoundId,
   volume = 1,
-  maxMs = 6000,
+  maxMs = 8000,
   onEnd?: () => void,
 ): void {
   stopPreview();
-  const meta = getAlarmSoundMeta(sound);
+  const meta = getAnySoundMeta(soundId);
   try {
     const audio = new Audio(meta.url);
     audio.volume = Math.max(0.2, Math.min(1, volume));
     audio.preload = 'auto';
     previewAudio = audio;
     void audio.play().catch(() => {
-      playSynthBurst(sound, volume);
+      playSynthBurst(soundId, volume);
     });
-    previewTimer = window.setTimeout(() => {
-      stopPreview();
-      onEnd?.();
-    }, maxMs);
+    if (maxMs > 0) {
+      previewTimer = window.setTimeout(() => {
+        stopPreview();
+        onEnd?.();
+      }, maxMs);
+    }
     audio.onended = () => {
       stopPreview();
       onEnd?.();
     };
   } catch {
-    playSynthBurst(sound, volume);
+    playSynthBurst(soundId, volume);
     previewTimer = window.setTimeout(() => onEnd?.(), 1500);
   }
 }
 
-export function startAlarmLoop(sound: AlarmSound, vibrate: boolean, volume = 1): void {
+export function startSoundPlayback(
+  soundId: SoundId,
+  options: {
+    loop: boolean;
+    vibrate: boolean;
+    volume: number;
+    onEnded?: () => void;
+  },
+): void {
   stopAlarmLoop();
   stopPreview();
   void requestWakeLock();
 
-  const meta = getAlarmSoundMeta(sound);
-  const clampedVol = Math.max(0.4, Math.min(1, volume));
+  const meta = getAnySoundMeta(soundId);
+  const clampedVol = Math.max(0.4, Math.min(1, options.volume));
 
   try {
     const audio = new Audio(meta.url);
-    audio.loop = true;
+    audio.loop = options.loop;
     audio.volume = clampedVol;
     audio.preload = 'auto';
+    audio.onended = () => {
+      if (!options.loop) {
+        options.onEnded?.();
+      }
+    };
     ringAudio = audio;
 
     void audio.play().catch(() => {
-      // Fallback immediately to loud Web Audio synthesized urgent burst if MP3 blocked
-      playSynthBurst(sound, clampedVol);
+      playSynthBurst(soundId, clampedVol);
       fallbackInterval = window.setInterval(() => {
-        playSynthBurst(sound, clampedVol);
-      }, 1100);
+        playSynthBurst(soundId, clampedVol);
+      }, meta.isAzan ? 2400 : 1100);
     });
   } catch {
-    playSynthBurst(sound, clampedVol);
+    playSynthBurst(soundId, clampedVol);
     fallbackInterval = window.setInterval(() => {
-      playSynthBurst(sound, clampedVol);
-    }, 1100);
+      playSynthBurst(soundId, clampedVol);
+    }, meta.isAzan ? 2400 : 1100);
   }
 
-  if (vibrate && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+  if (options.vibrate && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
     const triggerVib = () => {
       try {
-        navigator.vibrate([700, 200, 700, 200, 900]);
+        navigator.vibrate(meta.isAzan ? [300, 300, 300] : [700, 200, 700, 200, 900]);
       } catch {
         // Ignore
       }
     };
     triggerVib();
-    vibrateInterval = window.setInterval(triggerVib, 3100);
+    if (!meta.isAzan) {
+      vibrateInterval = window.setInterval(triggerVib, 3100);
+    }
   }
 }
 
@@ -202,9 +223,6 @@ export function stopAlarmLoop(): void {
   void releaseWakeLock();
 }
 
-/**
- * Unlocks Web Audio on user interaction so scheduled alarms can sound immediately.
- */
 export function unlockAudio(): void {
   getAudioContext();
 }

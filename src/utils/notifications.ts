@@ -1,6 +1,14 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { ALARM_SOUNDS, getAlarmSoundMeta, type AlarmSound, type DayIndex, type ScheduleItem } from '../types';
+import {
+  ALARM_SOUNDS,
+  AZAN_RECITERS,
+  getAnySoundMeta,
+  type DayIndex,
+  type PrayerTimeItem,
+  type ScheduleItem,
+  type SoundId,
+} from '../types';
 import { minutesToHHMM, timeToMinutes } from './schedule';
 
 export type PermissionState = 'granted' | 'denied' | 'default' | 'unsupported';
@@ -13,25 +21,26 @@ export function isNativeApp(): boolean {
   }
 }
 
-function channelIdForSound(sound: AlarmSound): string {
-  return `maipaint-alarm-v2-${sound}`;
+function channelIdForSound(soundId: SoundId): string {
+  const isAzan = AZAN_RECITERS.some((r) => r.id === soundId);
+  return isAzan ? `maipaint-azan-v2-${soundId}` : `maipaint-alarm-v2-${soundId}`;
 }
 
-function stableNotificationId(itemId: string, day: DayIndex, kind: 'alarm' | 'reminder'): number {
+function stableNotificationId(key: string): number {
   let hash = 0;
-  const seed = `${itemId}:${day}:${kind}`;
-  for (let i = 0; i < seed.length; i++) {
-    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 31 + key.charCodeAt(i)) | 0;
   }
   return Math.abs(hash % 2000000000) + 1;
 }
 
 /**
- * Creates one MAX-importance Android notification channel per 1-minute urgent alarm tone.
- * Android plays the channel's res/raw/*.mp3 sound using USAGE_ALARM even when the app is closed.
+ * Creates MAX-importance Android notification channels for all 4 loud 1-min alarms
+ * AND all 3 full Azan reciters so Android plays the exact bundled res/raw/*.mp3 sound.
  */
 export async function ensureNativeChannels(): Promise<void> {
   if (!isNativeApp()) return;
+
   for (const meta of ALARM_SOUNDS) {
     try {
       await LocalNotifications.createChannel({
@@ -46,7 +55,25 @@ export async function ensureNativeChannels(): Promise<void> {
         sound: meta.androidFile,
       });
     } catch {
-      // Channel already exists or unsupported API level
+      // Ignore
+    }
+  }
+
+  for (const reciter of AZAN_RECITERS) {
+    try {
+      await LocalNotifications.createChannel({
+        id: channelIdForSound(reciter.id),
+        name: `MAIPAINT Azan — ${reciter.label}`,
+        description: `Prayer Azan alert (${reciter.label})`,
+        importance: 5,
+        visibility: 1,
+        lights: true,
+        lightColor: '#1452D9',
+        vibration: true,
+        sound: reciter.androidFile,
+      });
+    } catch {
+      // Ignore
     }
   }
 }
@@ -92,10 +119,13 @@ export async function requestNotificationPermission(): Promise<PermissionState> 
 }
 
 /**
- * Syncs all timetable alarms and pre-reminders with native Android LocalNotifications
- * using exact alarms and dedicated 60-second alarm sound channels.
+ * Syncs ONLY the currently ACTIVE timetable (Daily OR Exam — paused one stays silent!)
+ * PLUS all enabled daily Prayer Times with their chosen Azan reciter.
  */
-export async function syncNativeAlarms(items: ScheduleItem[]): Promise<void> {
+export async function syncNativeAlarms(
+  activeItems: ScheduleItem[],
+  prayers: PrayerTimeItem[],
+): Promise<void> {
   if (!isNativeApp()) return;
   try {
     const perm = await LocalNotifications.checkPermissions();
@@ -112,22 +142,23 @@ export async function syncNativeAlarms(items: ScheduleItem[]): Promise<void> {
 
     const toSchedule: Parameters<typeof LocalNotifications.schedule>[0]['notifications'] = [];
 
-    for (const item of items) {
+    // 1. Active timetable alarms (Daily or Exam)
+    for (const item of activeItems) {
       if (!item.alarmEnabled) continue;
       const days: DayIndex[] = item.days.length === 0 ? [0, 1, 2, 3, 4, 5, 6] : item.days;
       const [h, m] = item.startTime.split(':').map(Number);
       if (Number.isNaN(h) || Number.isNaN(m)) continue;
 
-      const soundMeta = getAlarmSoundMeta(item.sound);
+      const soundMeta = getAnySoundMeta(item.sound);
 
       for (const day of days) {
-        const weekday = day + 1; // Capacitor: 1 = Sunday ... 7 = Saturday
+        const weekday = day + 1;
 
         toSchedule.push({
-          id: stableNotificationId(item.id, day, 'alarm'),
+          id: stableNotificationId(`task:${item.id}:${day}:alarm`),
           title: `ALARM: ${item.title}`,
           body: item.notes ? item.notes : `It's ${item.startTime} — tap to open and mark done.`,
-          channelId: channelIdForSound(soundMeta.id),
+          channelId: channelIdForSound(item.sound),
           sound: soundMeta.androidFile,
           ongoing: false,
           autoCancel: true,
@@ -144,10 +175,10 @@ export async function syncNativeAlarms(items: ScheduleItem[]): Promise<void> {
           const remHHMM = minutesToHHMM(total);
           const [rh, rm] = remHHMM.split(':').map(Number);
           toSchedule.push({
-            id: stableNotificationId(item.id, remDay, 'reminder'),
+            id: stableNotificationId(`task:${item.id}:${remDay}:rem`),
             title: `In ${item.remindBefore} min: ${item.title}`,
             body: `Scheduled at ${item.startTime}`,
-            channelId: channelIdForSound(soundMeta.id),
+            channelId: channelIdForSound(item.sound),
             sound: soundMeta.androidFile,
             schedule: {
               on: { weekday: remDay + 1, hour: rh, minute: rm },
@@ -156,6 +187,45 @@ export async function syncNativeAlarms(items: ScheduleItem[]): Promise<void> {
             extra: { itemId: item.id, kind: 'reminder' },
           });
         }
+      }
+    }
+
+    // 2. Daily Prayer Times (always active regardless of Daily/Exam mode!)
+    for (const prayer of prayers) {
+      if (!prayer.enabled) continue;
+      const [h, m] = prayer.time.split(':').map(Number);
+      if (Number.isNaN(h) || Number.isNaN(m)) continue;
+      const soundMeta = getAnySoundMeta(prayer.reciter);
+
+      toSchedule.push({
+        id: stableNotificationId(`prayer:${prayer.id}:main`),
+        title: `${prayer.name} Prayer (${prayer.arabicName})`,
+        body: `It's time for ${prayer.name} prayer — ${prayer.time}`,
+        channelId: channelIdForSound(prayer.reciter),
+        sound: soundMeta.androidFile,
+        autoCancel: true,
+        schedule: {
+          on: { hour: h, minute: m },
+          allowWhileIdle: true,
+        },
+        extra: { prayerId: prayer.id, kind: 'prayer' },
+      });
+
+      if (prayer.remindBefore > 0) {
+        const remHHMM = minutesToHHMM(timeToMinutes(prayer.time) - prayer.remindBefore);
+        const [rh, rm] = remHHMM.split(':').map(Number);
+        toSchedule.push({
+          id: stableNotificationId(`prayer:${prayer.id}:rem`),
+          title: `${prayer.name} prayer in ${prayer.remindBefore} min`,
+          body: `Prepare for ${prayer.name} at ${prayer.time}`,
+          channelId: channelIdForSound(prayer.reciter),
+          sound: soundMeta.androidFile,
+          schedule: {
+            on: { hour: rh, minute: rm },
+            allowWhileIdle: true,
+          },
+          extra: { prayerId: prayer.id, kind: 'reminder' },
+        });
       }
     }
 
@@ -171,21 +241,21 @@ export async function showOriginalNotification(
   title: string,
   body: string,
   tag = 'maipaint-alert',
-  sound: AlarmSound = 'radar',
+  soundId: SoundId = 'radar',
 ): Promise<boolean> {
   if (isNativeApp()) {
     try {
       await ensureNativeChannels();
       const perm = await LocalNotifications.checkPermissions();
       if (perm.display !== 'granted') return false;
-      const meta = getAlarmSoundMeta(sound);
+      const meta = getAnySoundMeta(soundId);
       await LocalNotifications.schedule({
         notifications: [
           {
             id: Math.floor(Date.now() % 2000000000),
             title,
             body,
-            channelId: channelIdForSound(meta.id),
+            channelId: channelIdForSound(soundId),
             sound: meta.androidFile,
             schedule: { at: new Date(Date.now() + 250), allowWhileIdle: true },
           },
@@ -215,7 +285,7 @@ export async function showOriginalNotification(
           tag,
           requireInteraction: true,
           renotify: true,
-          vibrate: [700, 200, 700, 200, 900],
+          vibrate: [500, 200, 500],
         } as NotificationOptions);
         return true;
       }

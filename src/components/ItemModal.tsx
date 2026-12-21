@@ -20,6 +20,7 @@ interface ItemModalProps {
   defaultDay: DayIndex;
   defaultSound: AlarmSound;
   alarmVolume: number;
+  activeMode: 'daily' | 'exam';
   onClose: () => void;
   onSave: (item: ScheduleItem) => void;
   onDelete?: (id: string) => void;
@@ -31,6 +32,7 @@ export function ItemModal({
   defaultDay,
   defaultSound,
   alarmVolume,
+  activeMode,
   onClose,
   onSave,
   onDelete,
@@ -173,13 +175,15 @@ export function ItemModal({
 
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 sm:px-6 sm:py-4">
           <h2 id="item-modal-title" className="text-lg font-bold text-slate-900">
-            {initialItem ? 'Edit activity' : 'New activity'}
+            {initialItem
+              ? `Edit ${activeMode === 'exam' ? 'exam' : 'daily'} activity`
+              : `New ${activeMode === 'exam' ? 'exam' : 'daily'} activity`}
           </h2>
           <button
             type="button"
             onClick={handleClose}
             aria-label="Close"
-            className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
           >
             <X className="h-5 w-5" />
           </button>
@@ -202,8 +206,12 @@ export function ItemModal({
                 setTitle(e.target.value);
                 if (error) setError('');
               }}
-              placeholder="e.g. Morning workout, Painting, Meeting"
-              className="h-12 w-full rounded-xl border border-slate-200 bg-white px-4 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+              placeholder={
+                activeMode === 'exam'
+                  ? 'e.g. Math revision, Physics exam hall'
+                  : 'e.g. Morning workout, Painting, Meeting'
+              }
+              className="h-12 w-full rounded-xl border border-slate-200 bg-white px-4 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
               autoFocus
             />
             {error && <p className="mt-1.5 text-sm text-rose-600">{error}</p>}
@@ -220,7 +228,7 @@ export function ItemModal({
                 value={startTime}
                 onChange={(e) => setStartTime(e.target.value)}
                 required
-                className="font-clock h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-base font-medium text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                className="font-clock h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-base font-medium text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
               />
             </div>
             <div>
@@ -232,7 +240,7 @@ export function ItemModal({
                 type="time"
                 value={endTime}
                 onChange={(e) => setEndTime(e.target.value)}
-                className="font-clock h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-base font-medium text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                className="font-clock h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-base font-medium text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
               />
             </div>
           </div>
@@ -245,7 +253,7 @@ export function ItemModal({
                   type="button"
                   onClick={() => setPresetDays('everyday')}
                   className={`whitespace-nowrap rounded-lg px-2 py-1 text-xs font-medium transition-colors ${
-                    isEveryday ? 'bg-blue-50 text-blue-700' : 'text-slate-500 hover:bg-slate-100'
+                    isEveryday ? 'bg-blue-50 text-blue-600' : 'text-slate-500 hover:bg-slate-100'
                   }`}
                 >
                   Every day
@@ -254,7 +262,7 @@ export function ItemModal({
                   type="button"
                   onClick={() => setPresetDays('weekdays')}
                   className={`whitespace-nowrap rounded-lg px-2 py-1 text-xs font-medium transition-colors ${
-                    isWeekdays ? 'bg-blue-50 text-blue-700' : 'text-slate-500 hover:bg-slate-100'
+                    isWeekdays ? 'bg-blue-50 text-blue-600' : 'text-slate-500 hover:bg-slate-100'
                   }`}
                 >
                   Mon–Fri
@@ -263,7 +271,7 @@ export function ItemModal({
                   type="button"
                   onClick={() => setPresetDays('weekends')}
                   className={`whitespace-nowrap rounded-lg px-2 py-1 text-xs font-medium transition-colors ${
-                    isWeekends ? 'bg-blue-50 text-blue-700' : 'text-slate-500 hover:bg-slate-100'
+                    isWeekends ? 'bg-blue-50 text-blue-600' : 'text-slate-500 hover:bg-slate-100'
                   }`}
                 >
                   Sat–Sun
@@ -281,9 +289,9 @@ export function ItemModal({
                     onClick={() => toggleDay(day.index)}
                     aria-pressed={active}
                     aria-label={day.full}
-                    className={`flex h-11 flex-col items-center justify-center rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                    className={`flex h-11 flex-col items-center justify-center rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
                       active
-                        ? 'bg-blue-700 text-white'
+                        ? 'bg-blue-500 text-white'
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                     }`}
                   >
@@ -299,7 +307,7 @@ export function ItemModal({
               <div className="flex items-center gap-3">
                 <div
                   className={`flex h-10 w-10 items-center justify-center rounded-xl ${
-                    alarmEnabled ? 'bg-blue-700 text-white' : 'bg-white text-slate-400'
+                    alarmEnabled ? 'bg-blue-500 text-white' : 'bg-white text-slate-400'
                   }`}
                 >
                   {alarmEnabled ? <Bell className="h-5 w-5" /> : <BellOff className="h-5 w-5" />}
@@ -316,8 +324,8 @@ export function ItemModal({
                 role="switch"
                 aria-checked={alarmEnabled}
                 onClick={() => setAlarmEnabled((v) => !v)}
-                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
-                  alarmEnabled ? 'bg-blue-700' : 'bg-slate-300'
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 ${
+                  alarmEnabled ? 'bg-blue-500' : 'bg-slate-300'
                 }`}
               >
                 <span
@@ -338,7 +346,7 @@ export function ItemModal({
                     id="remind-offset"
                     value={remindBefore}
                     onChange={(e) => setRemindBefore(Number(e.target.value) as ReminderOffset)}
-                    className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
                   >
                     {REMINDER_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -361,7 +369,7 @@ export function ItemModal({
                         setPreviewing(false);
                         setSound(e.target.value as AlarmSound);
                       }}
-                      className="h-11 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                      className="h-11 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
                     >
                       {ALARM_SOUNDS.map((opt) => (
                         <option key={opt.id} value={opt.id}>
@@ -374,10 +382,10 @@ export function ItemModal({
                       onClick={handleTogglePreview}
                       aria-label={previewing ? 'Stop preview' : 'Preview alarm tone'}
                       title={previewing ? 'Stop' : 'Play preview'}
-                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
                         previewing
-                          ? 'border-blue-700 bg-blue-700 text-white'
-                          : 'border-slate-200 bg-white text-blue-700 hover:bg-blue-50'
+                          ? 'border-blue-500 bg-blue-500 text-white'
+                          : 'border-slate-200 bg-white text-blue-600 hover:bg-blue-50'
                       }`}
                     >
                       {previewing ? <Square className="h-3.5 w-3.5 fill-current" /> : <Volume2 className="h-4 w-4" />}
@@ -398,7 +406,7 @@ export function ItemModal({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Short reminder or details..."
-              className="w-full resize-none rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+              className="w-full resize-none rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
             />
           </div>
         </form>
@@ -430,7 +438,7 @@ export function ItemModal({
           <button
             type="submit"
             form="schedule-item-form"
-            className="h-11 flex-1 whitespace-nowrap rounded-xl bg-blue-700 px-6 text-sm font-semibold text-white transition-colors hover:bg-blue-800 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 sm:flex-none"
+            className="h-11 flex-1 whitespace-nowrap rounded-xl bg-blue-500 px-6 text-sm font-semibold text-white transition-colors hover:bg-blue-600 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 sm:flex-none"
           >
             {initialItem ? 'Save changes' : 'Add to timetable'}
           </button>

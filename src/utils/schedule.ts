@@ -1,4 +1,11 @@
-import { ALL_DAYS, DAY_META, type DayIndex, type ScheduleItem } from '../types';
+import {
+  ALL_DAYS,
+  DAY_META,
+  type AzanReciter,
+  type DayIndex,
+  type PrayerTimeItem,
+  type ScheduleItem,
+} from '../types';
 
 export function getDateKey(date: Date): string {
   const y = date.getFullYear();
@@ -102,6 +109,29 @@ export function getNextUpcomingItem(
   return best;
 }
 
+export function getNextPrayer(
+  prayers: PrayerTimeItem[],
+  now: Date,
+  prayedToday: Set<string>,
+): { prayer: PrayerTimeItem; minutesUntil: number } | null {
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const sorted = [...prayers].sort((a, b) => timeToMinutes(a.time) - timeToMinutes(b.time));
+  if (sorted.length === 0) return null;
+
+  for (const prayer of sorted) {
+    if (prayedToday.has(prayer.id)) continue;
+    const diff = timeToMinutes(prayer.time) - nowMinutes;
+    if (diff >= 0) {
+      return { prayer, minutesUntil: diff };
+    }
+  }
+  const first = sorted[0];
+  return {
+    prayer: first,
+    minutesUntil: 1440 - nowMinutes + timeToMinutes(first.time),
+  };
+}
+
 export function formatCountdown(minutesUntil: number): string {
   if (minutesUntil <= 0) return 'Starting now';
   if (minutesUntil < 60) return `In ${minutesUntil} min`;
@@ -112,6 +142,13 @@ export function formatCountdown(minutesUntil: number): string {
     return days === 1 ? 'Tomorrow' : `In ${days} days`;
   }
   return mins > 0 ? `In ${hrs}h ${mins}m` : `In ${hrs} hr`;
+}
+
+export function formatMmSs(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.floor(totalSeconds));
+  const m = Math.floor(clamped / 60);
+  const s = clamped % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
 }
 
 export function createSampleSchedule(): ScheduleItem[] {
@@ -126,7 +163,7 @@ export function createSampleSchedule(): ScheduleItem[] {
       alarmEnabled: true,
       remindBefore: 0,
       sound: 'siren',
-      notes: 'Prayer, wash up, and drink water.',
+      notes: 'Wash up, drink water, and prepare for the day.',
       createdAt: now - 5000,
     },
     {
@@ -180,6 +217,103 @@ export function createSampleSchedule(): ScheduleItem[] {
   ];
 }
 
-export function generateId(): string {
-  return `task-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+export function createSampleExamSchedule(): ScheduleItem[] {
+  const now = Date.now();
+  return [
+    {
+      id: 'exam-morning-rev',
+      title: 'Morning quick revision',
+      startTime: '05:45',
+      endTime: '07:15',
+      days: [...ALL_DAYS],
+      alarmEnabled: true,
+      remindBefore: 5,
+      sound: 'siren',
+      notes: 'Review key formulas, summaries, and weak topics.',
+      createdAt: now - 3000,
+    },
+    {
+      id: 'exam-paper',
+      title: 'Exam hall / paper time',
+      startTime: '09:00',
+      endTime: '11:30',
+      days: [1, 2, 3, 4, 5],
+      alarmEnabled: true,
+      remindBefore: 30,
+      sound: 'bell',
+      notes: 'Bring ID card, pens, and calculator.',
+      createdAt: now - 2000,
+    },
+    {
+      id: 'exam-past-q',
+      title: 'Past questions practice',
+      startTime: '16:30',
+      endTime: '18:00',
+      days: [...ALL_DAYS],
+      alarmEnabled: true,
+      remindBefore: 10,
+      sound: 'radar',
+      notes: 'Practice tomorrow’s exam paper under timed conditions.',
+      createdAt: now - 1000,
+    },
+  ];
+}
+
+export function createDefaultPrayerTimes(defaultReciter: AzanReciter = 'alafasy'): PrayerTimeItem[] {
+  return [
+    {
+      id: 'fajr',
+      name: 'Fajr',
+      arabicName: 'الفجر',
+      time: '05:25',
+      enabled: true,
+      remindBefore: 0,
+      reciter: defaultReciter,
+      notes: 'Dawn prayer',
+    },
+    {
+      id: 'dhuhr',
+      name: 'Dhuhr',
+      arabicName: 'الظهر',
+      time: '12:45',
+      enabled: true,
+      remindBefore: 0,
+      reciter: defaultReciter,
+      notes: 'Jumu’ah on Fridays',
+    },
+    {
+      id: 'asr',
+      name: 'Asr',
+      arabicName: 'العصر',
+      time: '15:55',
+      enabled: true,
+      remindBefore: 0,
+      reciter: defaultReciter,
+      notes: 'Afternoon prayer',
+    },
+    {
+      id: 'maghrib',
+      name: 'Maghrib',
+      arabicName: 'المغرب',
+      time: '18:20',
+      enabled: true,
+      remindBefore: 0,
+      reciter: defaultReciter,
+      notes: 'Sunset prayer',
+    },
+    {
+      id: 'isha',
+      name: 'Isha',
+      arabicName: 'العشاء',
+      time: '19:35',
+      enabled: true,
+      remindBefore: 0,
+      reciter: defaultReciter,
+      notes: 'Night prayer',
+    },
+  ];
+}
+
+export function generateId(prefix = 'task'): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }

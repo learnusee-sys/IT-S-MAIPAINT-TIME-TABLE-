@@ -27,7 +27,7 @@ export default defineConfig(() => {
           short_name: 'MAIPAINT',
           description:
             'Simple personal daily timetable planner with alarms and original notifications.',
-          theme_color: '#1452D9',
+          theme_color: '#3B82F6',
           background_color: '#FFFFFF',
           display: 'standalone',
           orientation: 'portrait',

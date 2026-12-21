@@ -70,11 +70,11 @@ if (fs.existsSync(soundsDir)) {
   console.warn('No public/sounds directory found — skipping raw alarm ringtones.');
 }
 
-// 4. Set launcher adaptive icon background to royal blue #1452D9
+// 4. Set launcher adaptive icon background to royal blue #3B82F6
 fs.mkdirSync(path.dirname(bgColorPath), { recursive: true });
 fs.writeFileSync(
   bgColorPath,
-  `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#1452D9</color>\n</resources>\n`,
+  `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#3B82F6</color>\n</resources>\n`,
   'utf8',
 );
 
