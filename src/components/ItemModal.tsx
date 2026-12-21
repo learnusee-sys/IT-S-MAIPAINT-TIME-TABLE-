@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Bell, BellOff, Square, Trash2, Volume2, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Bell, BellOff, Copy, Square, Timer, Trash2, Volume2, X } from 'lucide-react';
 import {
   ALARM_SOUNDS,
   ALL_DAYS,
@@ -8,15 +8,28 @@ import {
   normalizeSound,
   type AlarmSound,
   type DayIndex,
+  type PrayerTimeItem,
   type ReminderOffset,
   type ScheduleItem,
 } from '../types';
 import { playSoundPreview, stopPreview, unlockAudio } from '../utils/audio';
-import { generateId } from '../utils/schedule';
+import {
+  findNextFreeTime,
+  findScheduleConflicts,
+  formatDaysSummary,
+  formatDuration,
+  formatTime,
+  generateId,
+  getDurationMinutes,
+  timeToMinutes,
+} from '../utils/schedule';
 
 interface ItemModalProps {
   isOpen: boolean;
   initialItem: ScheduleItem | null;
+  existingItems: ScheduleItem[];
+  prayers: PrayerTimeItem[];
+  use24Hour: boolean;
   defaultDay: DayIndex;
   defaultSound: AlarmSound;
   alarmVolume: number;
@@ -24,11 +37,16 @@ interface ItemModalProps {
   onClose: () => void;
   onSave: (item: ScheduleItem) => void;
   onDelete?: (id: string) => void;
+  onDuplicate?: (item: ScheduleItem) => void;
+  onStartFocus?: (item: ScheduleItem) => void;
 }
 
 export function ItemModal({
   isOpen,
   initialItem,
+  existingItems,
+  prayers,
+  use24Hour,
   defaultDay,
   defaultSound,
   alarmVolume,
@@ -36,6 +54,8 @@ export function ItemModal({
   onClose,
   onSave,
   onDelete,
+  onDuplicate,
+  onStartFocus,
 }: ItemModalProps) {
   const [title, setTitle] = useState('');
   const [startTime, setStartTime] = useState('08:00');
@@ -67,9 +87,23 @@ export function ItemModal({
       setTitle('');
       const now = new Date();
       const nextHour = (now.getHours() + 1) % 24;
-      setStartTime(`${String(nextHour).padStart(2, '0')}:00`);
-      setEndTime(`${String((nextHour + 1) % 24).padStart(2, '0')}:00`);
-      setDays([...ALL_DAYS]);
+      const defaultStart = `${String(nextHour).padStart(2, '0')}:00`;
+      const defaultEnd = `${String((nextHour + 1) % 24).padStart(2, '0')}:00`;
+      const defaultDays: DayIndex[] = [...ALL_DAYS];
+      const baseHits = findScheduleConflicts(
+        { startTime: defaultStart, endTime: defaultEnd, days: defaultDays },
+        existingItems,
+        prayers,
+      );
+      if (baseHits.length > 0) {
+        const free = findNextFreeTime(defaultStart, 60, defaultDays, existingItems, prayers);
+        setStartTime(free ? free.startTime : defaultStart);
+        setEndTime(free ? free.endTime : defaultEnd);
+      } else {
+        setStartTime(defaultStart);
+        setEndTime(defaultEnd);
+      }
+      setDays(defaultDays);
       setAlarmEnabled(true);
       setRemindBefore(5);
       setSound(normalizeSound(defaultSound));
@@ -89,6 +123,24 @@ export function ItemModal({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
+
+  const conflicts = useMemo(() => {
+    if (!isOpen || !startTime) return [];
+    return findScheduleConflicts(
+      { startTime, endTime, days },
+      existingItems,
+      prayers,
+      initialItem?.id,
+    );
+  }, [isOpen, startTime, endTime, days, existingItems, prayers, initialItem?.id]);
+
+  const taskConflicts = conflicts.filter((c) => c.kind === 'exact' || c.kind === 'overlap');
+
+  const nextFree = useMemo(() => {
+    if (!isOpen || conflicts.length === 0) return null;
+    const dur = getDurationMinutes(startTime, endTime);
+    return findNextFreeTime(startTime, dur, days, existingItems, prayers, initialItem?.id);
+  }, [isOpen, conflicts.length, startTime, endTime, days, existingItems, prayers, initialItem?.id]);
 
   if (!isOpen) return null;
 
@@ -228,7 +280,11 @@ export function ItemModal({
                 value={startTime}
                 onChange={(e) => setStartTime(e.target.value)}
                 required
-                className="font-clock h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-base font-medium text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                className={`font-clock h-12 w-full rounded-xl border bg-white px-3.5 text-base font-medium text-slate-900 focus:outline-none focus:ring-2 ${
+                  taskConflicts.length > 0
+                    ? 'border-amber-400 focus:border-amber-500 focus:ring-amber-100'
+                    : 'border-slate-200 focus:border-blue-500 focus:ring-blue-100'
+                }`}
               />
             </div>
             <div>
@@ -240,10 +296,105 @@ export function ItemModal({
                 type="time"
                 value={endTime}
                 onChange={(e) => setEndTime(e.target.value)}
-                className="font-clock h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-base font-medium text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                className={`font-clock h-12 w-full rounded-xl border bg-white px-3.5 text-base font-medium text-slate-900 focus:outline-none focus:ring-2 ${
+                  taskConflicts.length > 0
+                    ? 'border-amber-400 focus:border-amber-500 focus:ring-amber-100'
+                    : 'border-slate-200 focus:border-blue-500 focus:ring-blue-100'
+                }`}
               />
             </div>
           </div>
+
+          {startTime && endTime && (
+            <div className="-mt-2 flex items-center justify-between text-xs text-slate-500">
+              <span>
+                {formatDuration(startTime, endTime)
+                  ? timeToMinutes(endTime) < timeToMinutes(startTime)
+                    ? `Overnight duration: ${formatDuration(startTime, endTime)}`
+                    : `Duration: ${formatDuration(startTime, endTime)}`
+                  : 'End time matches start time'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setEndTime('')}
+                className="font-medium text-blue-600 hover:underline"
+              >
+                Clear end time
+              </button>
+            </div>
+          )}
+
+          {conflicts.length > 0 && (
+            <div
+              role="alert"
+              className={`rounded-2xl border p-3.5 text-sm ${
+                taskConflicts.length > 0
+                  ? 'border-amber-300 bg-amber-50 text-amber-950'
+                  : 'border-blue-200 bg-blue-50 text-blue-950'
+              }`}
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle
+                  className={`mt-0.5 h-4 w-4 shrink-0 ${
+                    taskConflicts.length > 0 ? 'text-amber-600' : 'text-blue-600'
+                  }`}
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="font-semibold">
+                    {taskConflicts.some((c) => c.kind === 'exact')
+                      ? 'Same time already scheduled'
+                      : taskConflicts.length > 0
+                        ? 'Time overlaps another activity'
+                        : 'Overlaps a prayer time'}
+                  </p>
+                  <ul className="space-y-0.5 text-xs opacity-90">
+                    {conflicts.slice(0, 3).map((c) => (
+                      <li key={`${c.kind}-${c.targetId}`}>
+                        {c.kind === 'prayer' ? (
+                          <>
+                            Clashes with <strong>{c.targetTitle}</strong> at{' '}
+                            <span className="font-clock">{formatTime(c.targetStartTime, use24Hour)}</span>
+                          </>
+                        ) : (
+                          <>
+                            {c.kind === 'exact' ? 'Same time as' : 'Overlaps'}{' '}
+                            <strong>{c.targetTitle}</strong> (
+                            <span className="font-clock">
+                              {formatTime(c.targetStartTime, use24Hour)}
+                              {c.targetEndTime ? `–${formatTime(c.targetEndTime, use24Hour)}` : ''}
+                            </span>
+                            {' · '}
+                            {formatDaysSummary(c.sharedDays)})
+                          </>
+                        )}
+                      </li>
+                    ))}
+                    {conflicts.length > 3 && (
+                      <li>+{conflicts.length - 3} more conflicting slot(s)</li>
+                    )}
+                  </ul>
+
+                  {nextFree && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStartTime(nextFree.startTime);
+                        setEndTime(nextFree.endTime);
+                      }}
+                      className={`mt-2 inline-flex h-8 items-center whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition-colors ${
+                        taskConflicts.length > 0
+                          ? 'bg-amber-600 text-white hover:bg-amber-700'
+                          : 'bg-blue-500 text-white hover:bg-blue-600'
+                      }`}
+                    >
+                      Use free slot: {formatTime(nextFree.startTime, use24Hour)}
+                      {nextFree.endTime ? `–${formatTime(nextFree.endTime, use24Hour)}` : ''}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
 
           <div>
             <div className="mb-2 flex items-center justify-between gap-2">
@@ -411,20 +562,68 @@ export function ItemModal({
           </div>
         </form>
 
-        <div className="flex items-center justify-between gap-3 border-t border-slate-100 bg-white px-5 py-3.5 pb-safe sm:px-6 sm:py-4">
-          {initialItem && onDelete ? (
-            <button
-              type="button"
-              onClick={() => {
-                stopPreview();
-                onDelete(initialItem.id);
-                onClose();
-              }}
-              className="inline-flex h-11 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-sm font-medium text-rose-600 transition-colors hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
-            >
-              <Trash2 className="h-4 w-4" />
-              Delete
-            </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-white px-4 py-3.5 pb-safe sm:px-6 sm:py-4">
+          {initialItem ? (
+            <div className="flex items-center gap-1">
+              {onDelete && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopPreview();
+                    onDelete(initialItem.id);
+                    onClose();
+                  }}
+                  aria-label="Delete task"
+                  title="Delete"
+                  className="inline-flex h-11 items-center gap-1 whitespace-nowrap rounded-xl px-2.5 text-sm font-medium text-rose-600 transition-colors hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  <span className="hidden sm:inline">Delete</span>
+                </button>
+              )}
+              {onDuplicate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopPreview();
+                    onDuplicate({
+                      ...initialItem,
+                      title: title.trim() || initialItem.title,
+                      startTime,
+                      endTime,
+                      days: days.length > 0 ? days : [...ALL_DAYS],
+                      alarmEnabled,
+                      remindBefore,
+                      sound,
+                      notes: notes.trim(),
+                    });
+                    onClose();
+                  }}
+                  aria-label="Duplicate task"
+                  title="Duplicate to free slot"
+                  className="inline-flex h-11 items-center gap-1 whitespace-nowrap rounded-xl px-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                >
+                  <Copy className="h-4 w-4" />
+                  <span className="hidden sm:inline">Copy</span>
+                </button>
+              )}
+              {onStartFocus && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopPreview();
+                    onStartFocus(initialItem);
+                    onClose();
+                  }}
+                  aria-label="Start focus timer"
+                  title="Focus timer"
+                  className="inline-flex h-11 items-center gap-1 whitespace-nowrap rounded-xl px-2.5 text-sm font-medium text-blue-600 transition-colors hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                >
+                  <Timer className="h-4 w-4" />
+                  <span className="hidden sm:inline">Focus</span>
+                </button>
+              )}
+            </div>
           ) : (
             <button
               type="button"
@@ -438,9 +637,17 @@ export function ItemModal({
           <button
             type="submit"
             form="schedule-item-form"
-            className="h-11 flex-1 whitespace-nowrap rounded-xl bg-blue-500 px-6 text-sm font-semibold text-white transition-colors hover:bg-blue-600 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 sm:flex-none"
+            className={`h-11 flex-1 whitespace-nowrap rounded-xl px-5 text-sm font-semibold text-white transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 sm:flex-none ${
+              taskConflicts.length > 0
+                ? 'bg-amber-600 hover:bg-amber-700 focus-visible:ring-amber-500'
+                : 'bg-blue-500 hover:bg-blue-600 focus-visible:ring-blue-400'
+            }`}
           >
-            {initialItem ? 'Save changes' : 'Add to timetable'}
+            {taskConflicts.length > 0
+              ? 'Save anyway'
+              : initialItem
+                ? 'Save changes'
+                : 'Add to timetable'}
           </button>
         </div>
       </div>

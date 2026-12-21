@@ -37,9 +37,18 @@ if (fs.existsSync(manifestPath)) {
       .map((p) => `    <uses-permission android:name="${p}" />`)
       .join('\n');
     manifest = manifest.replace('<application', `${tags}\n\n    <application`);
-    fs.writeFileSync(manifestPath, manifest, 'utf8');
     console.log(`Added permissions: ${missing.join(', ')}`);
   }
+
+  // Allow full-screen alarm & Azan alerts to wake over the lock screen
+  manifest = manifest.replace(/<activity\b([^>]*android:name="[^"]*MainActivity"[^>]*)>/, (match, attrs) => {
+    let next = attrs;
+    if (!next.includes('android:showWhenLocked')) next += '\n            android:showWhenLocked="true"';
+    if (!next.includes('android:turnScreenOn')) next += '\n            android:turnScreenOn="true"';
+    return `<activity${next}>`;
+  });
+
+  fs.writeFileSync(manifestPath, manifest, 'utf8');
 }
 
 // 2. Ensure app display name is properly XML-escaped for Android AAPT2

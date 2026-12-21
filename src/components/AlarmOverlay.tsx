@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BellRing, Check, Clock, Volume2 } from 'lucide-react';
 import type { ActiveAlarm } from '../types';
 import { formatMmSs, formatTime } from '../utils/schedule';
@@ -21,23 +21,28 @@ export function AlarmOverlay({
   onMissedTimeout,
 }: AlarmOverlayProps) {
   const [elapsedSec, setElapsedSec] = useState(0);
+  const timeoutRef = useRef(onMissedTimeout);
+
+  useEffect(() => {
+    timeoutRef.current = onMissedTimeout;
+  }, [onMissedTimeout]);
 
   useEffect(() => {
     if (!alarm) {
       setElapsedSec(0);
       return;
     }
-    setElapsedSec(0);
+    setElapsedSec(Math.floor((Date.now() - alarm.triggeredAt) / 1000));
     const interval = window.setInterval(() => {
       const elapsed = Math.floor((Date.now() - alarm.triggeredAt) / 1000);
       setElapsedSec(elapsed);
       if (elapsed >= alarm.durationSec) {
         window.clearInterval(interval);
-        onMissedTimeout();
+        timeoutRef.current();
       }
     }, 500);
     return () => window.clearInterval(interval);
-  }, [alarm, onMissedTimeout]);
+  }, [alarm]);
 
   if (!alarm) return null;
 

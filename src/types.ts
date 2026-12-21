@@ -49,6 +49,22 @@ export interface AppSettings {
   lastBackupAt: string | null;
 }
 
+export interface ExamMeta {
+  title: string;
+  startDate: string; // YYYY-MM-DD or ''
+}
+
+export type ConflictKind = 'exact' | 'overlap' | 'prayer';
+
+export interface TimeConflict {
+  kind: ConflictKind;
+  targetId: string;
+  targetTitle: string;
+  targetStartTime: string;
+  targetEndTime: string;
+  sharedDays: DayIndex[]; // empty for prayer (applies every day)
+}
+
 export interface ActiveAlarm {
   kind: 'alarm' | 'reminder' | 'prayer';
   id: string;

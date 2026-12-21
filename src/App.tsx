@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Bell,
   BellOff,
   CalendarDays,
@@ -7,11 +8,16 @@ import {
   Clock,
   MoonStar,
   Plus,
+  Search,
   SlidersHorizontal,
+  Timer,
+  Undo2,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { AlarmOverlay } from './components/AlarmOverlay';
 import { AppLogo } from './components/AppLogo';
+import { FocusTimerModal } from './components/FocusTimerModal';
 import { ItemModal } from './components/ItemModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { PrayersView } from './components/PrayersView';
@@ -25,6 +31,7 @@ import {
   type AppSettings,
   type AzanReciter,
   type DayIndex,
+  type ExamMeta,
   type PrayerId,
   type PrayerTimeItem,
   type ScheduleItem,
@@ -36,6 +43,7 @@ import { startSoundPlayback, stopAlarmLoop, unlockAudio } from './utils/audio';
 import {
   checkNotificationPermission,
   isNativeApp,
+  registerNotificationTapListener,
   requestNotificationPermission,
   showOriginalNotification,
   syncNativeAlarms,
@@ -44,12 +52,17 @@ import {
 import {
   createSampleExamSchedule,
   createSampleSchedule,
+  findNextFreeTime,
   formatClock,
   formatCountdown,
   formatDaysSummary,
   formatDuration,
   formatTime,
+  generateId,
   getDateKey,
+  getDayConflictMap,
+  getDurationMinutes,
+  getExamDaysRemaining,
   getNextPrayer,
   getNextUpcomingItem,
   itemsForDay,
@@ -61,6 +74,7 @@ import {
   loadCompletedMap,
   loadDailyItems,
   loadExamItems,
+  loadExamMeta,
   loadFiredKeys,
   loadPrayedMap,
   loadPrayers,
@@ -70,6 +84,7 @@ import {
   saveCompletedMap,
   saveDailyItems,
   saveExamItems,
+  saveExamMeta,
   saveFiredKeys,
   savePrayedMap,
   savePrayers,
@@ -81,6 +96,7 @@ export default function App() {
   const [activeMode, setActiveMode] = useState<ScheduleMode>(() => loadActiveMode());
   const [dailyItems, setDailyItems] = useState<ScheduleItem[]>(() => loadDailyItems());
   const [examItems, setExamItems] = useState<ScheduleItem[]>(() => loadExamItems());
+  const [examMeta, setExamMeta] = useState<ExamMeta>(() => loadExamMeta());
   const [prayers, setPrayers] = useState<PrayerTimeItem[]>(() => loadPrayers());
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [completedMap, setCompletedMap] = useState<Record<string, string[]>>(() =>
@@ -105,9 +121,29 @@ export default function App() {
   );
   const [activeAlarm, setActiveAlarm] = useState<ActiveAlarm | null>(null);
   const [missedNotice, setMissedNotice] = useState<string>('');
+  const [toast, setToast] = useState<{ message: string; undoItem?: ScheduleItem; undoMode?: ScheduleMode } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [listFilter, setListFilter] = useState<'all' | 'alarms' | 'conflicts'>('all');
+  const [focusState, setFocusState] = useState<{ open: boolean; title?: string; minutes?: number }>({
+    open: false,
+  });
+  const [editingExamDate, setEditingExamDate] = useState(false);
 
   const items = activeMode === 'exam' ? examItems : dailyItems;
   const setItems = activeMode === 'exam' ? setExamItems : setDailyItems;
+
+  const showToast = useCallback(
+    (message: string, undoItem?: ScheduleItem, undoMode?: ScheduleMode) => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      setToast({ message, undoItem, undoMode });
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast(null);
+        toastTimerRef.current = null;
+      }, undoItem ? 6000 : 3500);
+    },
+    [],
+  );
 
   const todayDay = now.getDay() as DayIndex;
   const todayKey = getDateKey(now);
@@ -121,6 +157,7 @@ export default function App() {
   useEffect(() => saveActiveMode(activeMode), [activeMode]);
   useEffect(() => saveDailyItems(dailyItems), [dailyItems]);
   useEffect(() => saveExamItems(examItems), [examItems]);
+  useEffect(() => saveExamMeta(examMeta), [examMeta]);
   useEffect(() => savePrayers(prayers), [prayers]);
   useEffect(() => saveSettings(settings), [settings]);
   useEffect(() => saveCompletedMap(completedMap), [completedMap]);
@@ -131,9 +168,21 @@ export default function App() {
   // Sync ONLY the active timetable + all enabled Prayer Times to native Android alarms
   useEffect(() => {
     if (permission === 'granted' && isNativeApp()) {
-      void syncNativeAlarms(items, prayers);
+      void syncNativeAlarms(items, prayers, settings.use24Hour);
     }
-  }, [items, prayers, permission]);
+  }, [items, prayers, permission, settings.use24Hour]);
+
+  // Open the right view when the user taps a native Android alarm or Azan notification
+  useEffect(() => {
+    return registerNotificationTapListener((extra) => {
+      if (extra.kind === 'prayer' || extra.prayerId) {
+        setActiveTab('prayers');
+      } else {
+        setActiveTab('today');
+        setSelectedDay(new Date().getDay() as DayIndex);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     void checkNotificationPermission().then(setPermission);
@@ -163,7 +212,12 @@ export default function App() {
     };
   }, []);
 
-  useEffect(() => () => stopAlarmLoop(), []);
+  useEffect(() => {
+    return () => {
+      stopAlarmLoop();
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const triggerTaskAlarm = useCallback(
     (item: ScheduleItem, kind: 'alarm' | 'reminder', isTest = false) => {
@@ -276,7 +330,7 @@ export default function App() {
       if (diff >= 0 && diff <= 2) {
         const key = `${currentDateKey}:prayer:${prayer.id}:${prayer.time}`;
         if (!firedKeys.includes(key)) {
-          setFiredKeys((prev) => [...prev, key]);
+          setFiredKeys((prev) => [...prev.slice(-299), key]);
           triggerPrayerAzan(prayer, 'prayer');
           return;
         }
@@ -289,7 +343,7 @@ export default function App() {
             const remHHMM = minutesToHHMM(remMin);
             const key = `${currentDateKey}:prayer:${prayer.id}:rem:${remHHMM}`;
             if (!firedKeys.includes(key)) {
-              setFiredKeys((prev) => [...prev, key]);
+              setFiredKeys((prev) => [...prev.slice(-299), key]);
               triggerPrayerAzan(prayer, 'reminder');
               return;
             }
@@ -308,7 +362,7 @@ export default function App() {
       if (diffFromStart >= 0 && diffFromStart <= 2) {
         const key = `${currentDateKey}:${activeMode}:${item.id}:alarm:${item.startTime}`;
         if (!firedKeys.includes(key)) {
-          setFiredKeys((prev) => [...prev, key]);
+          setFiredKeys((prev) => [...prev.slice(-299), key]);
           triggerTaskAlarm(item, 'alarm');
           return;
         }
@@ -322,7 +376,7 @@ export default function App() {
             const remHHMM = minutesToHHMM(reminderTotal);
             const key = `${currentDateKey}:${activeMode}:${item.id}:rem:${remHHMM}`;
             if (!firedKeys.includes(key)) {
-              setFiredKeys((prev) => [...prev, key]);
+              setFiredKeys((prev) => [...prev.slice(-299), key]);
               triggerTaskAlarm(item, 'reminder');
               return;
             }
@@ -338,13 +392,16 @@ export default function App() {
     setPermission(res);
     setSettings((prev) => ({ ...prev, notificationsEnabled: res === 'granted' }));
     if (res === 'granted' && isNativeApp()) {
-      void syncNativeAlarms(items, prayers);
+      void syncNativeAlarms(items, prayers, settings.use24Hour);
     }
   };
 
   const handleSwitchMode = (mode: ScheduleMode) => {
     if (mode === activeMode) return;
     setActiveMode(mode);
+    setSearchQuery('');
+    setListFilter('all');
+    setEditingExamDate(false);
     setSnoozes((prev) => prev.filter((s) => s.kind === 'prayer'));
   };
 
@@ -356,8 +413,50 @@ export default function App() {
   };
 
   const handleDeleteItem = (id: string) => {
+    const removed = items.find((item) => item.id === id);
+    const modeSnapshot = activeMode;
     setItems((prev) => prev.filter((item) => item.id !== id));
     setSnoozes((prev) => prev.filter((s) => !(s.kind === 'alarm' && s.itemId === id)));
+    if (removed) {
+      showToast(`Deleted "${removed.title}"`, removed, modeSnapshot);
+    }
+  };
+
+  const handleDuplicateItem = (source: ScheduleItem) => {
+    const dur = getDurationMinutes(source.startTime, source.endTime);
+    const free = findNextFreeTime(
+      source.startTime,
+      dur,
+      source.days,
+      items,
+      prayers,
+    );
+    const copy: ScheduleItem = {
+      ...source,
+      id: generateId(),
+      startTime: free ? free.startTime : source.startTime,
+      endTime: free ? free.endTime : source.endTime,
+      createdAt: Date.now(),
+    };
+    setItems((prev) => [...prev, copy]);
+    showToast(
+      free
+        ? `Copied to free slot ${formatTime(free.startTime, settings.use24Hour)}`
+        : `Duplicated "${source.title}"`,
+    );
+  };
+
+  const handleUndoDelete = () => {
+    if (!toast?.undoItem) return;
+    const restored = toast.undoItem;
+    const targetMode = toast.undoMode || activeMode;
+    if (targetMode === 'exam') {
+      setExamItems((prev) => [...prev, restored]);
+    } else {
+      setDailyItems((prev) => [...prev, restored]);
+    }
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    setToast(null);
   };
 
   const handleToggleAlarm = (id: string) => {
@@ -433,13 +532,13 @@ export default function App() {
   const handleMissedAlarmTimeout = useCallback(() => {
     stopAlarmLoop();
     if (activeAlarm && !activeAlarm.isTest) {
-      if (activeAlarm.kind !== 'prayer' && settings.autoRepeatMissed) {
+      if (activeAlarm.kind === 'alarm' && settings.autoRepeatMissed) {
         setSnoozes((prev) => [
           ...prev.filter((s) => !(s.itemId === activeAlarm.id && s.kind === 'alarm')),
           { itemId: activeAlarm.id, kind: 'alarm', wakeAt: Date.now() + 2 * 60 * 1000 },
         ]);
         setMissedNotice(`Missed "${activeAlarm.title}" — will ring again in 2 minutes.`);
-      } else if (activeAlarm.kind !== 'prayer') {
+      } else if (activeAlarm.kind === 'alarm') {
         setMissedNotice(`Missed alarm: "${activeAlarm.title}".`);
       }
     }
@@ -505,6 +604,31 @@ export default function App() {
   };
 
   const selectedItems = useMemo(() => itemsForDay(items, selectedDay), [items, selectedDay]);
+  const selectedConflictInfo = useMemo(
+    () => getDayConflictMap(items, prayers, selectedDay),
+    [items, prayers, selectedDay],
+  );
+  const dayClashCounts = useMemo(() => {
+    return DAY_META.map((d) => getDayConflictMap(items, prayers, d.index).taskClashCount);
+  }, [items, prayers]);
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return selectedItems.filter((item) => {
+      if (q) {
+        const hay = `${item.title} ${item.notes || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (listFilter === 'alarms') return item.alarmEnabled;
+      if (listFilter === 'conflicts') {
+        return (selectedConflictInfo.map[item.id] || []).some(
+          (c) => c.kind === 'exact' || c.kind === 'overlap',
+        );
+      }
+      return true;
+    });
+  }, [selectedItems, searchQuery, listFilter, selectedConflictInfo.map]);
+
   const todayItems = useMemo(() => itemsForDay(items, todayDay), [items, todayDay]);
   const completedSetForMode = useMemo(() => {
     const out = new Set<string>();
@@ -524,6 +648,10 @@ export default function App() {
     [items, now, completedSetForMode],
   );
   const nextPrayer = useMemo(() => getNextPrayer(prayers, now, prayedToday), [prayers, now, prayedToday]);
+  const examDaysLeft = useMemo(
+    () => getExamDaysRemaining(examMeta.startDate, now),
+    [examMeta.startDate, now],
+  );
 
   const clock = formatClock(now, settings.use24Hour);
   const dateLabel = now.toLocaleDateString('en-US', {
@@ -646,6 +774,25 @@ export default function App() {
                   </button>
                 )}
               </div>
+
+              {activeMode === 'exam' && examDaysLeft !== null && (
+                <div className="mt-3 rounded-xl bg-white/15 px-3 py-2 text-xs font-medium text-white">
+                  {examDaysLeft > 0
+                    ? `${examDaysLeft} ${examDaysLeft === 1 ? 'day' : 'days'} until ${examMeta.title}`
+                    : examDaysLeft === 0
+                      ? `${examMeta.title} starts today`
+                      : `${examMeta.title} started ${Math.abs(examDaysLeft)}d ago`}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setFocusState({ open: true, minutes: 25 })}
+                className="mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-white/15 px-3 text-xs font-semibold text-white transition-colors hover:bg-white/25"
+              >
+                <Timer className="h-4 w-4" />
+                Start focus timer
+              </button>
             </div>
 
             {/* Today's Progress */}
@@ -745,12 +892,84 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Exam Countdown Bar (only in Exam mode) */}
+                {activeMode === 'exam' && (
+                  <div className="rounded-2xl border border-blue-200 bg-blue-50/50 px-4 py-3">
+                    {!editingExamDate ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-900">
+                            {examMeta.title}
+                            {examDaysLeft !== null && (
+                              <span className="font-clock ml-2 font-medium text-blue-600">
+                                {examDaysLeft > 0
+                                  ? `· ${examDaysLeft} ${examDaysLeft === 1 ? 'day' : 'days'} left`
+                                  : examDaysLeft === 0
+                                    ? '· Starts today'
+                                    : '· In progress'}
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            {examMeta.startDate
+                              ? `Exam start date: ${examMeta.startDate}`
+                              : 'Set your exam start date to track the countdown'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setEditingExamDate(true)}
+                          className="h-9 shrink-0 whitespace-nowrap rounded-lg bg-white px-3 text-xs font-semibold text-blue-600 border border-blue-200 hover:bg-blue-50"
+                        >
+                          {examMeta.startDate ? 'Change date' : 'Set date'}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">
+                        <div className="flex-1">
+                          <label htmlFor="exam-title" className="mb-1 block text-xs font-medium text-slate-600">
+                            Exam name
+                          </label>
+                          <input
+                            id="exam-title"
+                            type="text"
+                            value={examMeta.title}
+                            onChange={(e) => setExamMeta((prev) => ({ ...prev, title: e.target.value }))}
+                            placeholder="e.g. Final Exams"
+                            className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                          />
+                        </div>
+                        <div className="sm:w-44">
+                          <label htmlFor="exam-date" className="mb-1 block text-xs font-medium text-slate-600">
+                            Start date
+                          </label>
+                          <input
+                            id="exam-date"
+                            type="date"
+                            value={examMeta.startDate}
+                            onChange={(e) => setExamMeta((prev) => ({ ...prev, startDate: e.target.value }))}
+                            className="font-clock h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setEditingExamDate(false)}
+                          className="h-10 shrink-0 rounded-xl bg-blue-500 px-4 text-xs font-semibold text-white hover:bg-blue-600"
+                        >
+                          Done
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Horizontal 7-Day Selector */}
                 <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1">
-                  {DAY_META.map((day) => {
+                  {DAY_META.map((day, idx) => {
                     const active = selectedDay === day.index;
                     const isToday = day.index === todayDay;
                     const count = itemsForDay(items, day.index).length;
+                    const clashCount = dayClashCounts[idx];
                     return (
                       <button
                         key={day.index}
@@ -759,18 +978,23 @@ export default function App() {
                         className={`flex min-h-[56px] min-w-[50px] flex-1 flex-col items-center justify-center rounded-2xl px-2 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
                           active
                             ? 'bg-blue-500 text-white'
-                            : isToday
-                              ? 'bg-blue-50 text-blue-600 hover:bg-blue-100'
-                              : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                            : clashCount > 0
+                              ? 'border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100/70'
+                              : isToday
+                                ? 'bg-blue-50 text-blue-600 hover:bg-blue-100'
+                                : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
                         }`}
                       >
                         <span className="text-xs font-semibold">{day.short}</span>
                         <span
-                          className={`font-clock mt-0.5 text-[11px] ${
-                            active ? 'text-blue-100' : 'text-slate-400'
+                          className={`font-clock mt-0.5 flex items-center gap-0.5 text-[11px] ${
+                            active ? 'text-blue-100' : clashCount > 0 ? 'text-amber-700 font-semibold' : 'text-slate-400'
                           }`}
                         >
                           {count}
+                          {clashCount > 0 && (
+                            <AlertTriangle className="h-3 w-3 shrink-0" aria-label="Has time conflict" />
+                          )}
                         </span>
                       </button>
                     );
@@ -798,6 +1022,95 @@ export default function App() {
                   </button>
                 </div>
 
+                {/* Duplicate / Overlap Conflict Summary Banner */}
+                {selectedConflictInfo.taskClashCount > 0 && (
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                      <span className="font-medium">
+                        {selectedConflictInfo.taskClashCount}{' '}
+                        {selectedConflictInfo.taskClashCount === 1 ? 'activity has' : 'activities have'}{' '}
+                        duplicate or overlapping times on {DAY_META[selectedDay].full}.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const firstClash = selectedItems.find((i) =>
+                          (selectedConflictInfo.map[i.id] || []).some(
+                            (c) => c.kind === 'exact' || c.kind === 'overlap',
+                          ),
+                        );
+                        if (firstClash) handleOpenEdit(firstClash);
+                      }}
+                      className="h-9 shrink-0 whitespace-nowrap rounded-lg bg-amber-600 px-3 text-xs font-semibold text-white hover:bg-amber-700"
+                    >
+                      Review clash
+                    </button>
+                  </div>
+                )}
+
+                {/* Search & Quick Filter Bar */}
+                {selectedItems.length > 0 && (
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                    <div className="relative flex-1">
+                      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="search"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Search activities..."
+                        aria-label="Search activities"
+                        className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-8 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          aria-label="Clear search"
+                          className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
+                      {(
+                        [
+                          { id: 'all', label: 'All' },
+                          { id: 'alarms', label: 'Alarms' },
+                          {
+                            id: 'conflicts',
+                            label:
+                              selectedConflictInfo.taskClashCount > 0
+                                ? `Clashes (${selectedConflictInfo.taskClashCount})`
+                                : 'Clashes',
+                          },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setListFilter(tab.id)}
+                          className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                            listFilter === tab.id
+                              ? tab.id === 'conflicts' && selectedConflictInfo.taskClashCount > 0
+                                ? 'bg-amber-600 text-white shadow-sm'
+                                : 'bg-white text-blue-600 shadow-sm'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* Timetable List */}
                 {selectedItems.length === 0 ? (
                   <div className="rounded-3xl border border-dashed border-slate-200 bg-slate-50/50 px-6 py-12 text-center">
@@ -819,18 +1132,45 @@ export default function App() {
                       Add {activeMode === 'exam' ? 'exam task' : 'activity'}
                     </button>
                   </div>
+                ) : filteredItems.length === 0 ? (
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50/50 px-6 py-10 text-center">
+                    <p className="text-sm font-medium text-slate-700">
+                      {listFilter === 'conflicts'
+                        ? 'No time clashes on this day.'
+                        : 'No activities match your filter.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setListFilter('all');
+                      }}
+                      className="mt-3 text-xs font-semibold text-blue-600 hover:underline"
+                    >
+                      Show all activities
+                    </button>
+                  </div>
                 ) : (
                   <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
-                    {selectedItems.map((item) => {
+                    {filteredItems.map((item) => {
                       const done = isViewingToday && completedSetForMode.has(item.id);
                       const duration = formatDuration(item.startTime, item.endTime);
                       const daysLabel = formatDaysSummary(item.days);
+                      const rowConflicts = selectedConflictInfo.map[item.id] || [];
+                      const taskClash = rowConflicts.find(
+                        (c) => c.kind === 'exact' || c.kind === 'overlap',
+                      );
+                      const prayerClash = rowConflicts.find((c) => c.kind === 'prayer');
 
                       return (
                         <li
                           key={item.id}
                           className={`flex items-center gap-2 px-3 py-3 transition-colors sm:gap-3 sm:px-5 sm:py-4 ${
-                            done ? 'bg-slate-50/70' : 'hover:bg-blue-50/30'
+                            done
+                              ? 'bg-slate-50/70'
+                              : taskClash
+                                ? 'bg-amber-50/40 hover:bg-amber-50/70'
+                                : 'hover:bg-blue-50/30'
                           }`}
                         >
                           {isViewingToday ? (
@@ -862,7 +1202,11 @@ export default function App() {
                             <div className="flex shrink-0 items-baseline gap-1.5 sm:w-28 sm:flex-col sm:gap-0">
                               <span
                                 className={`font-clock text-sm font-semibold sm:text-base ${
-                                  done ? 'text-slate-400' : 'text-blue-600'
+                                  done
+                                    ? 'text-slate-400'
+                                    : taskClash
+                                      ? 'text-amber-700'
+                                      : 'text-blue-600'
                                 }`}
                               >
                                 {formatTime(item.startTime, settings.use24Hour)}
@@ -891,7 +1235,22 @@ export default function App() {
                                   ? ` · ${getAlarmSoundMeta(item.sound).label}${item.remindBefore > 0 ? ` (${item.remindBefore}m early)` : ''}`
                                   : ' · Silent'}
                               </p>
-                              {item.notes && !done && (
+                              {taskClash && !done && (
+                                <p className="mt-0.5 flex items-center gap-1 truncate text-xs font-medium text-amber-700">
+                                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                                  {taskClash.kind === 'exact'
+                                    ? `Same time as "${taskClash.targetTitle}"`
+                                    : `Overlaps "${taskClash.targetTitle}"`}
+                                </p>
+                              )}
+                              {!taskClash && prayerClash && !done && (
+                                <p className="mt-0.5 flex items-center gap-1 truncate text-xs font-medium text-blue-600">
+                                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                                  Overlaps {prayerClash.targetTitle} (
+                                  {formatTime(prayerClash.targetStartTime, settings.use24Hour)})
+                                </p>
+                              )}
+                              {item.notes && !done && !taskClash && (
                                 <p className="mt-0.5 truncate text-xs text-slate-400">{item.notes}</p>
                               )}
                             </div>
@@ -924,6 +1283,7 @@ export default function App() {
             {activeTab === 'week' && (
               <WeekView
                 items={items}
+                prayers={prayers}
                 activeMode={activeMode}
                 todayDay={todayDay}
                 use24Hour={settings.use24Hour}
@@ -940,6 +1300,7 @@ export default function App() {
             {activeTab === 'prayers' && (
               <PrayersView
                 prayers={prayers}
+                activeItems={items}
                 prayedToday={prayedToday}
                 defaultReciter={settings.defaultAzanReciter}
                 use24Hour={settings.use24Hour}
@@ -956,6 +1317,7 @@ export default function App() {
                 activeMode={activeMode}
                 dailyItems={dailyItems}
                 examItems={examItems}
+                examMeta={examMeta}
                 prayers={prayers}
                 settings={settings}
                 completedMap={completedMap}
@@ -969,6 +1331,7 @@ export default function App() {
                   if (payload.activeMode) setActiveMode(payload.activeMode);
                   if (payload.dailyItems) setDailyItems(payload.dailyItems);
                   if (payload.examItems) setExamItems(payload.examItems);
+                  if (payload.examMeta) setExamMeta(payload.examMeta);
                   if (payload.prayers) setPrayers(payload.prayers);
                   if (payload.settings) {
                     setSettings((prev) => ({ ...prev, ...payload.settings }));
@@ -1054,10 +1417,33 @@ export default function App() {
         </div>
       )}
 
+      {/* Action / Undo Toast */}
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-20 left-4 right-4 z-50 mx-auto flex max-w-sm items-center justify-between gap-3 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-lg lg:bottom-6 lg:left-auto lg:right-6 lg:mx-0"
+        >
+          <span className="truncate">{toast.message}</span>
+          {toast.undoItem && (
+            <button
+              type="button"
+              onClick={handleUndoDelete}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-blue-500 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-400"
+            >
+              <Undo2 className="h-3 w-3" />
+              Undo
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Add / Edit Activity Modal */}
       <ItemModal
         isOpen={modalOpen}
         initialItem={editingItem}
+        existingItems={items}
+        prayers={prayers}
+        use24Hour={settings.use24Hour}
         defaultDay={modalDefaultDay}
         defaultSound={settings.defaultSound}
         alarmVolume={settings.alarmVolume}
@@ -1065,6 +1451,25 @@ export default function App() {
         onClose={() => setModalOpen(false)}
         onSave={handleSaveItem}
         onDelete={handleDeleteItem}
+        onDuplicate={handleDuplicateItem}
+        onStartFocus={(item) => {
+          const mins = getDurationMinutes(item.startTime, item.endTime);
+          setFocusState({
+            open: true,
+            title: item.title,
+            minutes: mins >= 5 && mins <= 180 ? mins : 25,
+          });
+        }}
+      />
+
+      {/* Focus / Study Session Timer */}
+      <FocusTimerModal
+        isOpen={focusState.open}
+        title={focusState.title}
+        initialMinutes={focusState.minutes}
+        alarmSound={settings.defaultSound}
+        alarmVolume={settings.alarmVolume}
+        onClose={() => setFocusState({ open: false })}
       />
 
       {/* Full-Screen Alarm / Prayer Azan Overlay */}

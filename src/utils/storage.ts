@@ -2,6 +2,7 @@ import {
   normalizeAzanReciter,
   normalizeSound,
   type AppSettings,
+  type ExamMeta,
   type PrayerTimeItem,
   type ScheduleItem,
   type ScheduleMode,
@@ -15,6 +16,7 @@ import {
 
 const ITEMS_KEY = 'maipaint_planner_items_v1';
 const EXAM_ITEMS_KEY = 'maipaint_planner_exam_items_v1';
+const EXAM_META_KEY = 'maipaint_planner_exam_meta_v1';
 const ACTIVE_MODE_KEY = 'maipaint_planner_active_mode_v1';
 const PRAYERS_KEY = 'maipaint_planner_prayers_v1';
 const SETTINGS_KEY = 'maipaint_planner_settings_v1';
@@ -116,6 +118,33 @@ export function loadExamItems(): ScheduleItem[] {
 export function saveExamItems(items: ScheduleItem[]): void {
   try {
     localStorage.setItem(EXAM_ITEMS_KEY, JSON.stringify(items));
+  } catch {
+    // Ignore
+  }
+}
+
+export const DEFAULT_EXAM_META: ExamMeta = {
+  title: 'Upcoming exams',
+  startDate: '',
+};
+
+export function loadExamMeta(): ExamMeta {
+  try {
+    const raw = localStorage.getItem(EXAM_META_KEY);
+    if (!raw) return DEFAULT_EXAM_META;
+    const parsed = JSON.parse(raw) as Partial<ExamMeta>;
+    return {
+      title: typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title.trim() : DEFAULT_EXAM_META.title,
+      startDate: typeof parsed.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.startDate) ? parsed.startDate : '',
+    };
+  } catch {
+    return DEFAULT_EXAM_META;
+  }
+}
+
+export function saveExamMeta(meta: ExamMeta): void {
+  try {
+    localStorage.setItem(EXAM_META_KEY, JSON.stringify(meta));
   } catch {
     // Ignore
   }
@@ -268,6 +297,7 @@ export interface FullBackupPayload {
   activeMode: ScheduleMode;
   dailyItems: ScheduleItem[];
   examItems: ScheduleItem[];
+  examMeta?: ExamMeta;
   prayers: PrayerTimeItem[];
   settings: AppSettings;
   completedMap: Record<string, string[]>;
@@ -288,6 +318,7 @@ export function parseFullBackupJSON(raw: string): {
   activeMode?: ScheduleMode;
   dailyItems?: ScheduleItem[];
   examItems?: ScheduleItem[];
+  examMeta?: ExamMeta;
   prayers?: PrayerTimeItem[];
   settings?: Partial<AppSettings>;
   completedMap?: Record<string, string[]>;
@@ -302,6 +333,21 @@ export function parseFullBackupJSON(raw: string): {
     const hasV1 = Array.isArray(data.items);
     if (!hasV2 && !hasV1) return null;
 
+    const rawExamMeta = data.examMeta as Partial<ExamMeta> | undefined;
+    const examMeta: ExamMeta | undefined =
+      rawExamMeta && typeof rawExamMeta === 'object'
+        ? {
+            title:
+              typeof rawExamMeta.title === 'string' && rawExamMeta.title.trim()
+                ? rawExamMeta.title.trim()
+                : DEFAULT_EXAM_META.title,
+            startDate:
+              typeof rawExamMeta.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawExamMeta.startDate)
+                ? rawExamMeta.startDate
+                : '',
+          }
+        : undefined;
+
     return {
       activeMode: data.activeMode === 'exam' ? 'exam' : data.activeMode === 'daily' ? 'daily' : undefined,
       dailyItems: Array.isArray(data.dailyItems)
@@ -310,6 +356,7 @@ export function parseFullBackupJSON(raw: string): {
           ? sanitizeItems(data.items)
           : undefined,
       examItems: Array.isArray(data.examItems) ? sanitizeItems(data.examItems) : undefined,
+      examMeta,
       prayers: Array.isArray(data.prayers) ? sanitizePrayers(data.prayers) : undefined,
       settings: data.settings && typeof data.settings === 'object' ? data.settings : undefined,
       completedMap: data.completedMap && typeof data.completedMap === 'object' ? data.completedMap : undefined,

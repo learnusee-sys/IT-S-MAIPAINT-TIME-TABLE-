@@ -1,9 +1,16 @@
-import { Bell, Plus } from 'lucide-react';
-import { DAY_META, type DayIndex, type ScheduleItem, type ScheduleMode } from '../types';
-import { formatTime, itemsForDay } from '../utils/schedule';
+import { AlertTriangle, Bell, Plus } from 'lucide-react';
+import {
+  DAY_META,
+  type DayIndex,
+  type PrayerTimeItem,
+  type ScheduleItem,
+  type ScheduleMode,
+} from '../types';
+import { formatTime, getDayConflictMap, itemsForDay } from '../utils/schedule';
 
 interface WeekViewProps {
   items: ScheduleItem[];
+  prayers: PrayerTimeItem[];
   activeMode: ScheduleMode;
   todayDay: DayIndex;
   use24Hour: boolean;
@@ -15,6 +22,7 @@ interface WeekViewProps {
 
 export function WeekView({
   items,
+  prayers,
   activeMode,
   todayDay,
   use24Hour,
@@ -66,13 +74,18 @@ export function WeekView({
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {DAY_META.map((day) => {
           const dayItems = itemsForDay(items, day.index);
+          const { map: conflictMap, taskClashCount } = getDayConflictMap(items, prayers, day.index);
           const isToday = day.index === todayDay;
 
           return (
             <div
               key={day.index}
               className={`flex flex-col rounded-2xl border p-4 transition-colors ${
-                isToday ? 'border-blue-200 bg-blue-50/40' : 'border-slate-200 bg-white'
+                taskClashCount > 0
+                  ? 'border-amber-300 bg-amber-50/30'
+                  : isToday
+                    ? 'border-blue-200 bg-blue-50/40'
+                    : 'border-slate-200 bg-white'
               }`}
             >
               <div className="mb-3 flex items-center justify-between gap-2">
@@ -85,6 +98,12 @@ export function WeekView({
                   <span className="ml-2 text-xs text-slate-500">
                     {isToday ? 'Today · ' : ''}
                     {dayItems.length} {dayItems.length === 1 ? 'task' : 'tasks'}
+                    {taskClashCount > 0 && (
+                      <span className="font-semibold text-amber-700">
+                        {' '}
+                        · {taskClashCount} {taskClashCount === 1 ? 'clash' : 'clashes'}
+                      </span>
+                    )}
                   </span>
                 </button>
                 <button
@@ -101,25 +120,40 @@ export function WeekView({
                 <p className="py-3 text-sm text-slate-400">No activities planned yet.</p>
               ) : (
                 <ul className="divide-y divide-slate-100">
-                  {dayItems.map((item) => (
-                    <li key={`${day.index}-${item.id}`}>
-                      <button
-                        type="button"
-                        onClick={() => onEditItem(item)}
-                        className="flex min-h-[44px] w-full items-center gap-3 py-2 text-left transition-colors hover:text-blue-600"
-                      >
-                        <span className="font-clock w-16 shrink-0 text-xs font-medium text-blue-600">
-                          {formatTime(item.startTime, use24Hour)}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-800">
-                          {item.title}
-                        </span>
-                        {item.alarmEnabled && (
-                          <Bell className="h-3.5 w-3.5 shrink-0 text-blue-600" aria-label="Alarm on" />
-                        )}
-                      </button>
-                    </li>
-                  ))}
+                  {dayItems.map((item) => {
+                    const hasTaskClash = (conflictMap[item.id] || []).some(
+                      (c) => c.kind === 'exact' || c.kind === 'overlap',
+                    );
+                    return (
+                      <li key={`${day.index}-${item.id}`}>
+                        <button
+                          type="button"
+                          onClick={() => onEditItem(item)}
+                          className="flex min-h-[44px] w-full items-center gap-3 py-2 text-left transition-colors hover:text-blue-600"
+                        >
+                          <span
+                            className={`font-clock w-16 shrink-0 text-xs font-medium ${
+                              hasTaskClash ? 'text-amber-700' : 'text-blue-600'
+                            }`}
+                          >
+                            {formatTime(item.startTime, use24Hour)}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-800">
+                            {item.title}
+                          </span>
+                          {hasTaskClash && (
+                            <AlertTriangle
+                              className="h-3.5 w-3.5 shrink-0 text-amber-600"
+                              aria-label="Time conflict"
+                            />
+                          )}
+                          {item.alarmEnabled && (
+                            <Bell className="h-3.5 w-3.5 shrink-0 text-blue-600" aria-label="Alarm on" />
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>

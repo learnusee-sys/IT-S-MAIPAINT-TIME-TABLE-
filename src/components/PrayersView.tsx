@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bell, BellOff, Check, Square, Volume2, X } from 'lucide-react';
+import { AlertTriangle, Bell, BellOff, Check, Square, Volume2, X } from 'lucide-react';
 import {
   AZAN_RECITERS,
   REMINDER_OPTIONS,
@@ -8,12 +8,14 @@ import {
   type PrayerId,
   type PrayerTimeItem,
   type ReminderOffset,
+  type ScheduleItem,
 } from '../types';
 import { playSoundPreview, stopPreview, unlockAudio } from '../utils/audio';
 import { formatTime, timeToMinutes } from '../utils/schedule';
 
 interface PrayersViewProps {
   prayers: PrayerTimeItem[];
+  activeItems: ScheduleItem[];
   prayedToday: Set<string>;
   defaultReciter: AzanReciter;
   use24Hour: boolean;
@@ -26,6 +28,7 @@ interface PrayersViewProps {
 
 export function PrayersView({
   prayers,
+  activeItems,
   prayedToday,
   defaultReciter,
   use24Hour,
@@ -348,6 +351,26 @@ export function PrayersView({
                   required
                   className="font-clock h-12 w-full rounded-xl border border-slate-200 bg-white px-4 text-base font-medium text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
                 />
+                {(() => {
+                  const samePrayer = prayers.find(
+                    (p) => p.id !== editing.id && p.time === editTime,
+                  );
+                  const sameTask = activeItems.find((t) => t.startTime === editTime);
+                  if (!samePrayer && !sameTask) return null;
+                  return (
+                    <div
+                      role="alert"
+                      className="mt-2 flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                    >
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                      <span>
+                        {samePrayer
+                          ? `Same time as ${samePrayer.name} prayer.`
+                          : `Matches timetable task "${sameTask?.title}".`}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3">

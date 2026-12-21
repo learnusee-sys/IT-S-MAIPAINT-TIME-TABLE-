@@ -5,6 +5,7 @@ import {
   type DayIndex,
   type PrayerTimeItem,
   type ScheduleItem,
+  type TimeConflict,
 } from '../types';
 
 export function getDateKey(date: Date): string {
@@ -316,4 +317,170 @@ export function createDefaultPrayerTimes(defaultReciter: AzanReciter = 'alafasy'
 
 export function generateId(prefix = 'task'): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export function getDurationMinutes(startTime: string, endTime: string): number {
+  if (!startTime || !endTime) return 0;
+  const start = timeToMinutes(startTime);
+  const end = timeToMinutes(endTime);
+  const diff = end >= start ? end - start : 1440 - start + end;
+  return diff > 0 && diff < 1440 ? diff : 0;
+}
+
+/**
+ * Returns one or two minute-intervals representing [startTime, endTime) on a single 24h day.
+ * If endTime is empty, returns a 1-minute point interval at startTime.
+ */
+function toIntervals(startTime: string, endTime: string): Array<[number, number]> {
+  const start = timeToMinutes(startTime);
+  if (!endTime) return [[start, start + 1]];
+  const end = timeToMinutes(endTime);
+  if (end === start) return [[start, start + 1]];
+  if (end > start) return [[start, end]];
+  // Overnight wrap (e.g. 23:00 to 01:00)
+  return [
+    [start, 1440],
+    [0, end],
+  ];
+}
+
+function intervalsOverlap(a: [number, number], b: [number, number]): boolean {
+  return a[0] < b[1] && b[0] < a[1];
+}
+
+function effectiveDays(days: DayIndex[]): DayIndex[] {
+  return days.length === 0 ? [...ALL_DAYS] : days;
+}
+
+export function findScheduleConflicts(
+  candidate: { startTime: string; endTime: string; days: DayIndex[] },
+  existingItems: ScheduleItem[],
+  prayers: PrayerTimeItem[] = [],
+  excludeId?: string,
+): TimeConflict[] {
+  if (!candidate.startTime) return [];
+  const candDays = new Set(effectiveDays(candidate.days));
+  const candIntervals = toIntervals(candidate.startTime, candidate.endTime);
+  const conflicts: TimeConflict[] = [];
+
+  for (const item of existingItems) {
+    if (excludeId && item.id === excludeId) continue;
+    if (!item.startTime) continue;
+
+    const itemDays = effectiveDays(item.days);
+    const sharedDays = itemDays
+      .filter((d) => candDays.has(d))
+      .sort((a, b) => a - b);
+    if (sharedDays.length === 0) continue;
+
+    if (item.startTime === candidate.startTime) {
+      conflicts.push({
+        kind: 'exact',
+        targetId: item.id,
+        targetTitle: item.title,
+        targetStartTime: item.startTime,
+        targetEndTime: item.endTime,
+        sharedDays,
+      });
+      continue;
+    }
+
+    const itemIntervals = toIntervals(item.startTime, item.endTime);
+    const overlaps = candIntervals.some((ci) =>
+      itemIntervals.some((ii) => intervalsOverlap(ci, ii)),
+    );
+    if (overlaps) {
+      conflicts.push({
+        kind: 'overlap',
+        targetId: item.id,
+        targetTitle: item.title,
+        targetStartTime: item.startTime,
+        targetEndTime: item.endTime,
+        sharedDays,
+      });
+    }
+  }
+
+  // Also detect clashes with enabled Prayer times
+  for (const prayer of prayers) {
+    if (!prayer.enabled || !prayer.time) continue;
+    const pMin = timeToMinutes(prayer.time);
+    const pInterval: [number, number] = [pMin, pMin + 1];
+    const hitsPrayer = candIntervals.some((ci) => intervalsOverlap(ci, pInterval));
+    if (hitsPrayer) {
+      conflicts.push({
+        kind: 'prayer',
+        targetId: prayer.id,
+        targetTitle: `${prayer.name} prayer`,
+        targetStartTime: prayer.time,
+        targetEndTime: '',
+        sharedDays: [],
+      });
+    }
+  }
+
+  return conflicts;
+}
+
+export function getDayConflictMap(
+  items: ScheduleItem[],
+  prayers: PrayerTimeItem[],
+  day: DayIndex,
+): { map: Record<string, TimeConflict[]>; taskClashCount: number } {
+  const dayItems = itemsForDay(items, day);
+  const map: Record<string, TimeConflict[]> = {};
+  const clashingIds = new Set<string>();
+
+  for (const item of dayItems) {
+    const conflicts = findScheduleConflicts(
+      { startTime: item.startTime, endTime: item.endTime, days: [day] },
+      dayItems,
+      prayers,
+      item.id,
+    );
+    if (conflicts.length > 0) {
+      map[item.id] = conflicts;
+      if (conflicts.some((c) => c.kind === 'exact' || c.kind === 'overlap')) {
+        clashingIds.add(item.id);
+      }
+    }
+  }
+
+  return { map, taskClashCount: clashingIds.size };
+}
+
+export function findNextFreeTime(
+  preferredStart: string,
+  durationMinutes: number,
+  days: DayIndex[],
+  existingItems: ScheduleItem[],
+  prayers: PrayerTimeItem[] = [],
+  excludeId?: string,
+): { startTime: string; endTime: string } | null {
+  const dur = durationMinutes > 0 && durationMinutes <= 360 ? durationMinutes : 0;
+  const startBase = timeToMinutes(preferredStart || '08:00');
+  // Search in 15-minute steps over the next 24 hours
+  for (let step = 1; step <= 96; step++) {
+    const candMin = (Math.ceil(startBase / 15) * 15 + step * 15) % 1440;
+    const candStart = minutesToHHMM(candMin);
+    const candEnd = dur > 0 ? minutesToHHMM(candMin + dur) : '';
+    const hits = findScheduleConflicts(
+      { startTime: candStart, endTime: candEnd, days },
+      existingItems,
+      prayers,
+      excludeId,
+    );
+    if (hits.length === 0) {
+      return { startTime: candStart, endTime: candEnd };
+    }
+  }
+  return null;
+}
+
+export function getExamDaysRemaining(startDate: string, now: Date): number | null {
+  if (!startDate || !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return null;
+  const [y, m, d] = startDate.split('-').map(Number);
+  const target = new Date(y, m - 1, d);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((target.getTime() - today.getTime()) / (24 * 60 * 60 * 1000));
 }

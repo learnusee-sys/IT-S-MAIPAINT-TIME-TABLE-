@@ -15,6 +15,7 @@ import {
   ALARM_SOUNDS,
   type AlarmSound,
   type AppSettings,
+  type ExamMeta,
   type PrayerTimeItem,
   type ScheduleItem,
   type ScheduleMode,
@@ -29,6 +30,7 @@ interface SettingsViewProps {
   activeMode: ScheduleMode;
   dailyItems: ScheduleItem[];
   examItems: ScheduleItem[];
+  examMeta: ExamMeta;
   prayers: PrayerTimeItem[];
   settings: AppSettings;
   completedMap: Record<string, string[]>;
@@ -42,6 +44,7 @@ interface SettingsViewProps {
     activeMode?: ScheduleMode;
     dailyItems?: ScheduleItem[];
     examItems?: ScheduleItem[];
+    examMeta?: ExamMeta;
     prayers?: PrayerTimeItem[];
     settings?: Partial<AppSettings>;
     completedMap?: Record<string, string[]>;
@@ -55,6 +58,7 @@ export function SettingsView({
   activeMode,
   dailyItems,
   examItems,
+  examMeta,
   prayers,
   settings,
   completedMap,
@@ -112,6 +116,7 @@ export function SettingsView({
       activeMode,
       dailyItems,
       examItems,
+      examMeta,
       prayers,
       settings,
       completedMap,
